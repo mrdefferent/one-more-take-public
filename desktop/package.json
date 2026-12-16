@@ -1,0 +1,8 @@
+{
+  "name": "one-more-take",
+  "productName": "One More Take",
+  "version": "0.1.0",
+  "description": "Ещё один дубль. Пролог «Последний сеанс»",
+  "private": true,
+  "main": "main.cjs"
+}

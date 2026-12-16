@@ -1,0 +1,49 @@
+name: Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust and esbuild
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          npm install --prefix "$RUNNER_TEMP/omt" --no-audit --no-fund --ignore-scripts esbuild@0.25.9
+          echo "$RUNNER_TEMP/omt/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Test and compile game logic
+        run: |
+          cargo +1.90.0 test --locked --lib
+          cargo +1.90.0 build --release --locked --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/one_more_take.wasm web/engine.wasm
+
+      - name: Build and verify Windows package
+        run: |
+          python3 pack.py One-More-Take.html
+          runtime=electron-v45.8.0-win32-x64.zip
+          curl --fail --location --retry 3 --output "$runtime" "https://github.com/electron/electron/releases/download/v45.8.0/$runtime"
+          python3 windows.py "$runtime" One-More-Take.html One-More-Take-Win64.zip
+          unzip -q One-More-Take-Win64.zip -d dist
+          test -s dist/One-More-Take/OneMoreTake.exe
+          cmp One-More-Take.html dist/One-More-Take/resources/app/game.html
+
+      - name: Save portable game
+        uses: actions/upload-artifact@v6
+        with:
+          name: One-More-Take-Win64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
