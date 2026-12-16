@@ -208,6 +208,25 @@ pub extern "C" fn wall(x: f32, z: f32, x2: f32, z2: f32) {
 pub extern "C" fn load(n: u32) {
     run(|g| g.restart_at(Story::unpack(n)))
 }
+// Only restore coordinates previously reachable in the saved phase.
+// Invalid or obsolete positions fall back to the ordinary checkpoint.
+#[no_mangle]
+pub extern "C" fn restore_position(x: f32, z: f32) -> bool {
+    run(|g| {
+        if !(-8.0..=8.5).contains(&x)
+            || !(-19.0..=6.0).contains(&z)
+            || (z < -5.0 && !g.story().open())
+            || g.world
+                .query::<&Wall>()
+                .iter(&g.world)
+                .any(|wall| wall.intersects(x, z))
+        {
+            return false;
+        }
+        g.snap(x, z);
+        true
+    })
+}
 #[no_mangle]
 pub extern "C" fn status() -> u32 {
     run(|g| g.story().packed())
@@ -315,6 +334,15 @@ mod tests {
             g.step.run(&mut g.world);
         }
         assert!(g.player().z < -6.);
+    }
+    #[test]
+    fn manual_save_restores_position_and_memory() {
+        load(0);
+        assert!(!restore_position(3.75, -9.0));
+        assert!(!restore_position(f32::NAN, 0.0));
+        load(2 | 16 | 64);
+        assert!(restore_position(3.75, -9.0));
+        assert_eq!((pos_x(), pos_z(), status()), (3.75, -9.0, 82));
     }
     #[test]
     fn ignores_invalid_saves() {

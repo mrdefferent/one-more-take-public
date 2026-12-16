@@ -24,10 +24,25 @@ function projector(screen) {
     c.fillStyle=color;c.textAlign='center';c.font='500 '+size+'px Oswald, sans-serif';c.fillText(s,320,y,585);
   };
   return (phase,t)=>{
-    const frame=phase===4?Math.floor(16*t):phase===5?-5:phase===6?-6:-100;
+    const frame=phase===-1?-1000-Math.floor(12*t):phase===4?Math.floor(16*t):phase===5?-5:phase===6?-6:-100;
     if(frame===prev)return;prev=frame;
     c.fillStyle='#201e22';c.fillRect(0,0,640,360);
-    if(phase===4){
+    if(phase===-1){
+      const light=c.createRadialGradient(320,176,46,320,176,360);
+      light.addColorStop(0,'#ffe9c0');light.addColorStop(.58,'#dfbb91');light.addColorStop(1,'#704239');
+      c.fillStyle=light;c.fillRect(0,0,640,360);
+      c.save();c.translate(320,180+Math.sin(frame)*.8);
+      c.fillStyle='#42312c40';c.beginPath();c.moveTo(0,0);
+      c.arc(0,0,392,-Math.PI/2,t*1.4%(2*Math.PI)-Math.PI/2);c.fill();
+      c.strokeStyle='#39232577';c.lineWidth=2;c.beginPath();c.moveTo(-320,0);c.lineTo(320,0);c.moveTo(0,-180);c.lineTo(0,180);c.stroke();
+      for(const r of [126,138]){c.strokeStyle='#fff3cfcc';c.lineWidth=4;c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.stroke()}
+      c.restore();
+      text('3',256,192,'#37232a');
+      c.fillStyle='#31191763';
+      for(let i=0;i<76;i++)c.fillRect(Math.random()*640,Math.random()*360,1+Math.random()*3,1.6);
+      c.fillStyle='#fff4d559';c.fillRect(472+Math.sin(frame*.16)*2,0,1,360);
+      if(Math.random()<.13)c.fillRect(Math.random()*640,0,1.4,360);
+    }else if(phase===4){
       c.fillStyle='#ddcca8';c.fillRect(0,0,640,360);
       if(t<1.75){
         c.strokeStyle='#2a231e';c.lineWidth=2;c.beginPath();
@@ -78,6 +93,38 @@ export function createWorld(canvas,core){
   camera.add(flash,flash.target);flash.target.position.z=-1;flash.position.set(.09,-.12,0);
   scene.add(camera,ambient);
   const power=space.glow.map(light=>light.intensity);
+  const dust=new T.BufferGeometry(),motes=new Float32Array(3*385);
+  for(let i=0;i<motes.length;i+=3){
+    motes[i]=1+Math.random()*6.7;
+    motes[i+1]=.8+Math.random()*3.9;
+    motes[i+2]=-8.7-Math.random()*8;
+  }
+  dust.setAttribute('position',new T.BufferAttribute(motes,3));
+  const flecks=new T.Points(dust,new T.PointsMaterial({
+    color:0xffdda9,transparent:true,opacity:.39,size:.011,depthWrite:false,blending:T.AdditiveBlending
+  }));
+  scene.add(flecks);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function title(t){
+    if(reduced)t=.64;
+    const flicker=.94+.04*Math.sin(t*13)+.025*Math.sin(t*22);
+    const aspect=camera.aspect;
+    camera.fov=clamp(2*Math.atan(.79/aspect)*180/Math.PI,44,77);
+    camera.updateProjectionMatrix();
+    camera.position.set(3.18+.17*Math.sin(t*.16),1.59+.035*Math.sin(t*.4),-7.72-.13*Math.sin(t*.28));
+    camera.lookAt(3.75-2.35*Math.max(1,aspect/1.35),1.86,-18.2);
+    ambient.intensity=.57;flash.intensity=0;
+    space.glow.forEach((l,i)=>l.intensity=power[i]*(l.position.z< -14?1.2*flicker:.64));
+    space.beam.visible=true;space.filmCan.visible=false;
+    space.update(t);space.screen.material.color.setScalar(flicker);
+    flecks.visible=true;flecks.position.set(Math.sin(t*.23)*.25,.31*Math.sin(t*.31),Math.sin(t*.25)*.5);
+    showFilm(-1,t);
+    ghost.model.visible=t%18>12.7&&t%18<15.9;
+    if(ghost.model.visible){
+      ghost.model.position.set(4.23,-.06,-14.58);ghost.model.rotation.y=-.15;ghost.update(t);
+    }
+    renderer.render(scene,camera);
+  }
   const alice=createAlice(),ghost=createStranger();
   alice.model.position.set(-1.6,0,-3.45);scene.add(alice.model,ghost.model);
   const showFilm=projector(space.screen);
@@ -94,6 +141,7 @@ export function createWorld(canvas,core){
   resize();window.addEventListener('resize',resize);
   function draw(s){
     const {dt,t,phase,yaw,pitch,cut,elapsed}=s;
+    flecks.visible=false;space.screen.material.color.setScalar(1);
     const halls=s.z< -5;
     const bob=.028*Math.sin(s.bob)*s.speed;
     const pos=vec(s.x,1.61+bob,s.z);
@@ -157,5 +205,5 @@ export function createWorld(canvas,core){
     }
     return [50*(1+marker.x),clamp(50*(1-marker.y),17,81),null];
   }
-  return {draw};
+  return {draw,title};
 }

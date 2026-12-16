@@ -11,7 +11,7 @@ function createWindow() {
     width, height: Math.round(width*9/16), useContentSize: true,
     minWidth: 800, minHeight: 500, show: false, autoHideMenuBar: true,
     title: 'Ещё один дубль', backgroundColor: '#100e0e',
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true }
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, autoplayPolicy: 'no-user-gesture-required' }
   });
   const contents=window.webContents;
   contents.setWindowOpenHandler(()=>({action:'deny'}));

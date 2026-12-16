@@ -158,6 +158,27 @@ export function createAlice() {
     }
     shape(parent,m,verts,idx);
   }
+  // A continuous hairline under the separated locks. Lower at the
+  // temples and nape, with a small asymmetric part over the brow.
+  form(head,curls[0],[
+    [0,.102,.116,-.014],[.28,.107,.122,-.014],
+    [.59,.101,.119,-.016],[.82,.083,.095,-.014],
+    [.965,.049,.059,-.009],[1,0,0,-.006]
+  ],36,-pi,pi,(p,a)=>{
+    const f=p[1],front=T.MathUtils.smoothstep(Math.cos(a),.25,.84);
+    const edge=-.085+.137*front+.009*Math.cos(a*4+.62);
+    p[1]=edge+(.148-edge)*f;
+    if(f<.5)p[2]-=.006*front*(1-f*2);
+  });
+  for(let i=-6;i<=6;i++){
+    const a=i*.237, side=i<0?-1:1;
+    const x=Math.sin(a),z=Math.cos(a);
+    lock(head,curls[1+((i+6)%4)],
+      [.022*x-.018,.136,.038*z],
+      [.075*x-.009,.10+.009*Math.cos(i*1.7),.094*z],
+      [.122*x+.014*side,.038-.089*(1-z)+.009*Math.cos(i*2.32),.109*z],
+      .027,-a);
+  }
   orb(head,curls[0],[0,.038,-.035],.111,.108,.101);
   orb(head,curls[0],[0,-.025,-.075],.117,.158,.084);
   for(let i=0;i<13;i++){

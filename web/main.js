@@ -1,3 +1,4 @@
+import {inventory} from './inventory.js';
 import {createWorld,stillPath} from './world.js';
 import {Sound} from './sound.js';
 
@@ -5,12 +6,12 @@ const $=id=>document.getElementById(id);
 const canvas=$('view'), audio=new Sound(), keys=new Set();
 const saveKey='take-s1',muteKey='take-quiet';
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}};
-function put(k,v){try{localStorage.setItem(k,v)}catch{}}
+function put(k,v){try{localStorage.setItem(k,v);return true}catch{return false}}
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 let sensitivity=clamp(Number(get('take-sensitivity'))||100,25,250);
-let mute=get(muteKey)==='1',mode='title',core,world,stored=Number(get(saveKey))||0;
+let inMenu=true,pauseState=null,mode='title',core,world,stored=Number(get(saveKey))||0;
 let lineIndex,lines,callback,options=[],back,code='',codeErrors=0,lastStep=0;
-let focus=0,lastTime=0,lastTalk=0,gesture;
+let focus=0,lastTime=0,gesture;
 let started=0,toastUntil=0,stepLen=0,paused=false;
 let promptText='',inMovie=false,clickDelay=0;
 const state={
@@ -18,12 +19,21 @@ const state={
   phase:0,answer:0,photo:false,cut:null,speaking:false,rewinding:false,ghostPos:{x:3.75,y:0,z:-6.15}
 };
 const s=state;
-function setMute(){
-  audio.setMuted(mute||paused);
-  $('sound').querySelector('use').setAttribute('href',mute?'#sound-off':'#sound-on');
-  $('sound').title=mute?'Включить звук (M)':'Выключить звук (M)';
-  put(muteKey,mute?'1':'0');
+const bag=inventory(inspect);
+for(const id of Object.keys(audio.volumes)){
+  const value=get('take-'+id);
+  if(value!==null&&Number.isFinite(+value))audio.volumes[id]=clamp(+value/100,0,1);
+  else if(id==='master'&&get(muteKey)==='1')audio.volumes.master=0;
 }
+function startAudio(){
+  audio.start();
+  if(audio.ctx?.state==='running'){
+    document.removeEventListener('pointerdown',startAudio,true);
+    document.removeEventListener('keydown',startAudio,true);
+  }
+}
+document.addEventListener('pointerdown',startAudio,true);
+document.addEventListener('keydown',startAudio,true);
 function fx(name){audio.effect(name)}
 function toast(text,seconds=3){
   $('toast').hidden=false;$('toast').textContent=text;toastUntil=s.t+seconds;
@@ -44,10 +54,10 @@ function resetInput(){
 function setMode(next){
   mode=next;
   $('game').classList.toggle('home',next==='title');
+  $('game').classList.toggle('burn',next==='rewind');
   $('title').hidden=next!=='title';
   $('hud').hidden=next!=='walk';$('talk').hidden=next!=='talk';
   $('modal').hidden=next!=='panel';$('toast').hidden=true;$('sceneCaption').hidden=true;
-  $('inventory').hidden=next!=='walk'||!s.phase;
   $('light').hidden=next!=='walk';$('pauseGame').hidden=next!=='walk';
   $('tools').hidden=['talk','movie','rewind','scare','panel'].includes(next);
   if(next!=='walk'){resetInput();unlock();}
@@ -71,7 +81,7 @@ function sync(save=true){
     stored=s.phase>9?0:s.phase===5?(n&~15)|4:n;
     put(saveKey,String(stored));
   }
-  showGoal();
+  bag.sync(s);showGoal();
 }
 function advance(id,value=0){
   if(!core.action(id,value))return false;
@@ -83,23 +93,33 @@ function walk(grab=true){
   if(s.phase!==5)audio.setTension(s.phase===6?.64:s.phase>=7?.37:s.phase>=2?.16:0);
 }
 function home(){
-  paused=false;setMute();setMode('title');
+  inMenu=true;paused=false;pauseState=null;
+  s.rewinding=false;$('game').classList.remove('burn');
+  setMode('title');audio.title=true;audio.setRoom(true);
+  audio.setMuted(false);audio.setTension(.44);audio.rolling=true;audio.mix();
   $('new').hidden=!stored;$('startText').textContent=stored?'Продолжить':'Начать игру';
-  $('start').disabled=$('how').disabled=false;
-  audio.setMuted(true);
+  for(const id of ['start','load','how'])$(id).disabled=false;
 }
-function begin(save){
-  paused=false;audio.start();setMute();fx('stop');fx('chime');resetInput();
-  core.load(save);sync();s.light=false;$('light').classList.remove('on');
+function begin(save,record){
+  inMenu=false;paused=false;pauseState=null;audio.title=false;audio.start();audio.setMuted(false);
+  fx('stop');fx('chime');resetInput();
+  $('game').classList.remove('burn');
+  core.load(save);
+  const restored=record?.exact&&core.restore_position(record.x,record.z);
+  sync();
+  s.light=!!record?.light;$('light').classList.toggle('on',s.light);
+  bag.reset(record?.slot);bag.sync(s);
   s.yaw=s.phase===6?-1.95:s.phase===9?0:s.phase===8?Math.PI:s.phase===1?.5:s.phase>=2?0:-.19;
   s.pitch=0;s.bob=0;stepLen=0;s.rewinding=false;started=s.t;codeErrors=0;
   if(s.phase===4){project();return}
   if(s.phase===3)s.yaw=-2.15;
+  if(restored){s.yaw=record.yaw;s.pitch=record.pitch}
   if(s.phase===6)fx('start');
   walk();
-  $('help').textContent='WASD   Идти      ·      Мышь   Осмотр      ·      E   Действие      ·      F   Фонарик      ·      Esc   Пауза';
+  $('help').textContent='WASD   Идти    ·    Мышь   Осмотр    ·    E   Действие    ·    Tab   Инвентарь    ·    F   Фонарик    ·    Esc   Пауза';
   flash(750,'#0a0807',1);
-  if(!save)toast('22:47   ·   Дождь барабанит по стеклу. Смена почти закончилась.',4.4);
+  if(record)toast('Игра загружена');
+  else if(!save)toast('22:47   ·   Дождь барабанит по стеклу. Смена почти закончилась.',4.4);
 }
 function button(label,fn,style='action',parent=$('paper')){
   const e=document.createElement('button');e.className=style;e.textContent=label;
@@ -111,30 +131,128 @@ function panel(head,title,body,close=walk){
   $('modal').scrollTop=0;
 }
 function pop(label,fn,style){options.push(fn);return button(label,fn,style)}
+function settings(fromHome){
+  const leave=fromHome?home:pauseMenu;
+  if(!fromHome)audio.setMuted(false);
+  panel('Последний сеанс','Настройки','',leave);
+  function slider(id,label,value,min,max,apply){
+    const row=document.createElement('label');row.className='fader';
+    row.innerHTML=label+'<output>'+value+' %</output><input type="range" id="'+id+'" min="'+min+'" max="'+max+'" value="'+value+'">';
+    const input=row.querySelector('input');input.setAttribute('aria-label',label);
+    input.oninput=()=>{
+      const n=input.valueAsNumber;
+      row.querySelector('output').textContent=n+' %';put('take-'+id,String(n));apply(n);
+    };
+    $('paper').append(row);return input;
+  }
+  slider('sensitivity','Чувствительность мыши',sensitivity,25,250,n=>sensitivity=n);
+  for(const [id,label] of [['master','Общая громкость'],['score','Музыка'],['fx','Эффекты'],['voice','Голоса']]){
+    const input=slider(id,label,Math.round(audio.volumes[id]*100),0,100,n=>{
+      audio.volumes[id]=n/100;audio.mix();
+    });
+    input.onchange=()=>{
+      if(id==='voice')audio.blip('Алиса','а',1,'warm');
+      if(id==='fx')fx('choice');
+    };
+  }
+  pop('Управление',()=>controls(fromHome));
+  pop('Назад',leave,'plain');
+}
 function controls(fromHome){
-  const leave=fromHome?home:pause;
-  panel('Кинотеатр «Октябрь»','Управление',
-    '<dl><dt>W A S D</dt><dd>Идти</dd><dt>Мышь или стрелки</dt><dd>Осмотреться</dd><dt>E / ЛКМ</dt><dd>Действие</dd><dt>1 или 2</dt><dd>Выбрать ответ</dd><dt>F / I</dt><dd>Фонарик / билет</dd><dt>Esc или P</dt><dd>Пауза</dd><dt>M / F11</dt><dd>Звук / на весь экран</dd></dl>'+
-    '<label id="sensitivityLabel" for="sensitivity">Чувствительность мыши <output id="sensValue"></output></label>'+
-    '<input id="sensitivity" type="range" min="25" max="250" step="5">'+
-    '<p>Следуй за золотым ромбом. Если курсор свободен, зажми левую кнопку и веди мышью для обзора.</p>',leave);
-  const slider=$('sensitivity');
-  slider.value=sensitivity;
-  $('sensValue').textContent=sensitivity+' %';
-  slider.oninput=()=>{
-    sensitivity=slider.valueAsNumber;
-    $('sensValue').textContent=sensitivity+' %';
-    put('take-sensitivity',String(sensitivity));
-  };
+  const leave=()=>settings(fromHome);
+  panel('Настройки','Управление',
+    '<dl><dt>W A S D</dt><dd>Идти</dd><dt>Мышь</dt><dd>Осмотр</dd><dt>E</dt><dd>Действие</dd><dt>ЛКМ</dt><dd>Выбрать реплику</dd><dt>Tab</dt><dd>Инвентарь</dd><dt>Колёсико</dt><dd>Выбрать слот</dd><dt>ПКМ</dt><dd>Использовать предмет</dd><dt>F</dt><dd>Фонарик</dd><dt>Esc</dt><dd>Пауза</dd></dl>'+
+    '<p>Если курсор свободен, зажми левую кнопку и веди мышью для обзора.</p>',leave);
   pop('Назад',leave);
 }
-function resume(){paused=false;setMute();walk()}
+function exitGame(){
+  if(/Electron\//.test(navigator.userAgent)){window.close();return}
+  home();audio.setMuted(true);
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  panel('Кинотеатр «Октябрь»','Сеанс окончен','<p>Теперь можно закрыть вкладку браузера.</p>',home);
+  pop('Вернуться в меню',home);
+}
+function resume(){
+  const prev=pauseState;if(!prev)return;
+  paused=false;pauseState=null;audio.setMuted(false);
+  setMode(prev.mode);s.cut=prev.cut;s.elapsed=prev.elapsed;
+  $('sceneCaption').hidden=prev.captionHidden;
+  if(prev.mode==='talk')options=prev.options;
+  if(prev.mode==='walk')lock();
+}
 function pause(){
-  paused=true;setMute();
-  panel('Последний сеанс','Пауза','<p>'+objective[s.phase]+'</p>',resume);
-  pop('Вернуться в игру',resume);
-  pop('Управление',()=>controls(false));
-  pop('В главное меню',home,'plain');
+  if(paused||!['walk','talk','movie','scare','rewind'].includes(mode))return;
+  pauseState={mode,cut:s.cut,elapsed:s.elapsed,options,captionHidden:$('sceneCaption').hidden};
+  paused=true;audio.setMuted(true);
+  pauseMenu();
+}
+function pauseMenu(){
+  audio.setMuted(true);
+  panel('Последний сеанс','Пауза','',resume);
+  pop('Продолжить',resume);
+  pop('Сохранить',()=>slots(true));
+  pop('Загрузить',()=>slots(false));
+  pop('Настройки',()=>settings(false));
+  pop('Выход в главное меню',home,'plain');
+  pop('Выход на рабочий стол',exitGame,'plain');
+}
+function readSlot(index){
+  try{
+    const v=JSON.parse(get('take-slot-'+index));
+    if(!v||!Number.isInteger(v.state)||v.state<0||v.state>127)return null;
+    const stage=v.state&15,answer=(v.state>>4)&3;
+    if(stage>9||stage===5||(stage===0?v.state!==0:![1,2].includes(answer)))return null;
+    if(![v.x,v.z,v.yaw,v.pitch,v.date].every(Number.isFinite))return null;
+    return v;
+  }catch{return null}
+}
+function slots(save){
+  const leave=paused?pauseMenu:home;
+  const exact=pauseState?.mode==='walk'&&s.phase!==5;
+  const note=save&&!exact?'<p>В этой сцене сохранится последняя сюжетная точка.</p>':'';
+  panel('Кинотеатр «Октябрь»',save?'Сохранить':'Загрузить',note,leave);
+  for(let i=1;i<=3;i++){
+    const old=readSlot(i);
+    const write=()=>{
+      const data={state:stored,exact,x:s.x,z:s.z,yaw:s.yaw,pitch:s.pitch,
+        light:s.light,slot:bag.index,date:Date.now()};
+      if(put('take-slot-'+i,JSON.stringify(data))){
+        panel('Слот 0'+i,'Игра сохранена','',pauseMenu);
+        pop('Продолжить',resume);pop('К паузе',pauseMenu,'plain');
+      }else{
+        panel('Слот 0'+i,'Не удалось сохранить','<p>Проверь доступ к локальному хранилищу и свободное место.</p>',leave);
+        pop('Назад',leave);
+      }
+    };
+    const select=()=>{
+      if(!save){if(old)begin(old.state,old);return}
+      if(!old)return write();
+      const cancel=()=>slots(true);
+      panel('Слот 0'+i,'Заменить сохранение?','<p>Предыдущая запись в этом слоте будет удалена.</p>',cancel);
+      pop('Отмена',cancel);pop('Заменить',write);
+    };
+    const b=pop('',select,'slot action');b.disabled=!save&&!old;
+    b.innerHTML='<strong>0'+i+'</strong><span></span>';
+    const line=b.lastElementChild;
+    line.textContent=old?objective[old.state&15]:'Пусто';
+    if(old){
+      const detail=document.createElement('small');
+      detail.textContent=(old.exact?(old.z< -5?'Зал № 3':'Фойе'):'Сюжетная точка')+'  ·  '+new Date(old.date).toLocaleString('ru-RU');
+      line.append(detail);
+    }
+  }
+  pop('Назад',leave,'plain');
+}
+function inspect(index){
+  if(mode!=='walk'||s.phase===5)return;
+  if(index===0)ticket();
+  if(index===1)photo(false);
+  if(index===2){
+    if(focus===4)return keypad();
+    panel('Инвентарь','Плёнка','<p>На крышке записка. «Макс, если ты опять всё забыл, посмотри до конца. А.»</p>');
+    pop('Убрать',walk);
+  }
+  if(index===3)toggleLamp();
 }
 function restartPrompt(){
   panel('Новая игра','Начать сначала?','<p>Текущий дубль и воспоминания Алисы будут сброшены.</p>',home);
@@ -144,13 +262,38 @@ function dialog(script,done,portrait=true){
   setMode('talk');s.cut=portrait?'alice':null;lines=script;lineIndex=0;callback=done;
   showLine();
 }
+let textCursor=null;
 function showLine(){
   const row=lines[lineIndex];
   if(!row){s.speaking=false;callback();return}
-  let [who,sentence,choices]=row;
-  s.speaking=who==='Алиса';lastTalk=s.t;clickDelay=performance.now()+130;
-  $('speaker').textContent=who;$('line').textContent=sentence;
-  $('replies').replaceChildren();$('more').hidden=!!choices;options=[];
+  const [who,sentence,choices]=row;
+  const emotion=sentence.includes('!')?'urgent':
+    s.phase>=5||sentence.includes('…')?'afraid':who==='Алиса'?'warm':'calm';
+  textCursor={who,sentence,choices,emotion,pos:0,next:0,blip:-1};
+  s.speaking=who==='Алиса';clickDelay=performance.now()+110;
+  $('speaker').textContent=who;$('line').textContent='';
+  $('replies').replaceChildren();$('more').hidden=true;options=[];
+  typeLine(0);
+}
+function typeLine(dt){
+  const row=textCursor;if(!row)return;
+  row.next-=dt;
+  let sounded=false;
+  while(row.next<=0&&row.pos<row.sentence.length){
+    const ch=row.sentence[row.pos++];
+    const voiced=/[а-яё]/i.test(ch);
+    if(voiced&&!sounded&&row.pos-row.blip>=2){
+      audio.blip(row.who,ch,row.pos,row.emotion,row.pos>row.sentence.length-4);
+      row.blip=row.pos;sounded=true;
+    }
+    row.next+=/[.!?…]/.test(ch)?.175:/[,—]/.test(ch)?.1:row.emotion==='urgent'?.027:row.emotion==='afraid'?.046:.035;
+  }
+  $('line').textContent=row.sentence.slice(0,row.pos);
+  if(row.pos===row.sentence.length)finishLine();
+}
+function finishLine(){
+  const {sentence,choices}=textCursor;textCursor=null;s.speaking=false;
+  $('line').textContent=sentence;$('more').hidden=!!choices;
   if(choices)choices.forEach(([label,fn],i)=>{
     const b=button('',fn,'', $('replies'));const k=document.createElement('kbd');k.textContent=i+1;
     b.append(k,document.createTextNode(label));options.push(fn);
@@ -158,6 +301,7 @@ function showLine(){
 }
 function nextLine(){
   if(mode!=='talk'||options.length||performance.now()<clickDelay)return;
+  if(textCursor){finishLine();return}
   lineIndex++;showLine();
 }
 $('talk').onclick=nextLine;
@@ -239,7 +383,6 @@ function stopScreen(){
 }
 function rewind(){
   setMode('rewind');s.rewinding=true;audio.setTension(.9);fx('rewind');
-  $('game').classList.add('burn');
 }
 function secondTake(){
   s.rewinding=false;$('game').classList.remove('burn');advance(7);s.yaw=0;s.pitch=0;
@@ -317,11 +460,12 @@ function readInput(e){
   const k=e.code;
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(k==='F11'&&document.fullscreenEnabled){e.preventDefault();if(!e.repeat)$('full').click();return}
-  if(e.target.id==='sensitivity'&&k.startsWith('Arrow'))return;
+  if(e.target.type==='range'&&k.startsWith('Arrow'))return;
+  if(k==='Tab'&&mode==='walk'){e.preventDefault();if(!e.repeat)bag.toggle();return}
+  if(k==='Escape'&&mode!=='panel'&&mode!=='title'){if(!e.repeat)pause();return}
   if((k==='Enter'||k==='Space')&&e.target.matches('button:focus-visible')&&mode!=='walk')return;
   if(['Space','ArrowUp','ArrowLeft','ArrowRight','ArrowDown','Enter','KeyE'].includes(k))e.preventDefault();
   if(e.repeat)return;
-  if(k==='KeyM'){$('sound').click();return}
   if(mode==='title'){if(k==='Enter'||k==='Space')$('start').click();return}
   if(mode==='panel'&&$('code')&&k!=='Escape'){
     if(/^\d$/.test(e.key))digit(e.key);
@@ -331,13 +475,10 @@ function readInput(e){
   if(mode==='walk'){
     keys.add(k);
     if(k==='KeyF')toggleLamp();
-    if(k==='KeyI'&&s.phase)ticket();
-    if(k==='Escape'||k==='KeyP')pause();
     if(['KeyE','Enter','Space'].includes(k))interact();
   }else if(mode==='talk'||mode==='panel'){
     if(k==='Escape'&&mode==='panel')back();
-    else if(k==='KeyI'&&mode==='panel'&&$('paper').querySelector('.ticket'))back();
-    else if(k==='Digit1'||k==='Digit2'||k==='Digit3')options[+k.slice(-1)-1]?.();
+    else if(mode==='talk'&&['Digit1','Digit2'].includes(k))options[+k.slice(-1)-1]?.();
     else if(['Enter','Space','KeyE'].includes(k)){
       if(mode==='talk')nextLine();
       else if(document.activeElement?.matches('#paper button'))document.activeElement.click();
@@ -347,10 +488,14 @@ function readInput(e){
 }
 addEventListener('keydown',readInput);addEventListener('keyup',e=>keys.delete(e.code));
 addEventListener('blur',resetInput);
-document.addEventListener('visibilitychange',()=>{resetInput(); if(document.hidden&&mode==='walk')pause()});
-$('how').onclick=()=>controls(true);$('start').onclick=()=>begin(stored);$('new').onclick=restartPrompt;
-$('pauseGame').onclick=pause;$('inventory').onclick=ticket;$('light').onclick=toggleLamp;
-$('sound').onclick=()=>{mute=!mute;if(!mute)audio.start();setMute()};
+document.addEventListener('visibilitychange',()=>{resetInput(); if(document.hidden)pause()});
+$('how').onclick=()=>settings(true);$('load').onclick=()=>slots(false);$('quit').onclick=exitGame;$('start').onclick=()=>begin(stored);$('new').onclick=restartPrompt;
+$('pauseGame').onclick=pause;$('light').onclick=toggleLamp;
+addEventListener('wheel',e=>{
+  if(mode!=='walk'||!e.deltaY||e.ctrlKey)return;
+  e.preventDefault();bag.cycle(e.deltaY,s.t);
+},{passive:false});
+canvas.oncontextmenu=e=>e.preventDefault();
 $('full').hidden=!document.fullscreenEnabled;
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('game').requestFullscreen()}catch{}};
 $('prompt').onclick=interact;
@@ -366,7 +511,9 @@ document.addEventListener('mousemove',e=>{
 });
 canvas.onpointerdown=e=>{
   if(mode!=='walk')return;
-  if(document.pointerLockElement===canvas){if(e.button===0)interact();return}
+  if(e.button===2){bag.inspect();return}
+  if(e.button!==0)return;
+  if(document.pointerLockElement===canvas){interact();return}
   gesture={x:e.clientX,y:e.clientY,id:e.pointerId,total:0};
   canvas.setPointerCapture(e.pointerId);
 };
@@ -387,9 +534,7 @@ canvas.onpointerup=e=>{
 canvas.onpointercancel=()=>gesture=null;
 function move(dt){
   const held=k=>Number(keys.has(k));
-  s.yaw+=(held('ArrowRight')-held('ArrowLeft'))*dt*2.02;
-  s.pitch=clamp(s.pitch+(held('ArrowUp')-held('ArrowDown'))*dt*1.55,-1.13,1.06);
-  if((held('ArrowLeft')||held('ArrowRight'))&&Math.abs(s.pitch)>.12&&!held('ArrowUp')&&!held('ArrowDown'))s.pitch*=Math.exp(-dt*1.6);
+  bag.tick(s.t);
   const canMove=s.phase!==5;
   focus=core.tick(dt,canMove?held('KeyD')-held('KeyA'):0,canMove?held('KeyW')-held('KeyS'):0,s.yaw);
   const x=core.pos_x(),z=core.pos_z(),dist=Math.hypot(x-s.x,z-s.z);
@@ -413,11 +558,12 @@ function move(dt){
 function frame(now){
   const real=(now-lastTime)*.001;const dt=clamp(real,0,.12);lastTime=now;
   requestAnimationFrame(frame);
-  if(mode==='title'||document.hidden||!world||paused)return;
+  if(document.hidden||!world||paused)return;
+  if(inMenu){world.title(now*.001);return}
   s.dt=dt;s.elapsed+=Math.min(real,.35);s.t+=Math.min(real,.35);
   if(s.t>=toastUntil)$('toast').hidden=true;
   if(mode==='walk')move(dt);
-  if(mode==='talk'&&s.t-lastTalk>Math.min(4,$('line').textContent.length*.05))s.speaking=false;
+  if(mode==='talk')typeLine(dt);
   if(mode==='movie'){
     const t=s.elapsed;
     if(t>5.32&&!inMovie){inMovie=true;fx('heartbeat');audio.setTension(.82)}
@@ -444,7 +590,6 @@ function frame(now){
   }else mark.hidden=true;
 }
 async function init(){
-  setMute();
   const grain=document.createElement('canvas');grain.width=grain.height=150;
   const g=grain.getContext('2d'),n=g.createImageData(150,150);
   for(let i=0;i<n.data.length;i+=4){n.data[i]=n.data[i+1]=n.data[i+2]=Math.random()*115;n.data[i+3]=180}
@@ -453,7 +598,8 @@ async function init(){
   core=(await WebAssembly.instantiate(data,{})).instance.exports;
   core.load(stored);stored=core.status();
   world=createWorld(canvas,core);
-  world.draw(s);home();requestAnimationFrame(frame);
+  home();world.title(0);requestAnimationFrame(frame);
+  if(/Electron\//.test(navigator.userAgent))audio.start();
 }
 init().catch(e=>{
   console.error(e);$('startText').textContent='Ошибка запуска';

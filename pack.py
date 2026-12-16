@@ -16,12 +16,10 @@ def bundle():
     for file,mime in [('assets/oswald.ttf','font/ttf'),('assets/after-hours.png','image/png')]:
         uri='data:'+mime+';base64,'+b64(file)
         if mime=='image/png':
-            # Use a short blob URL. A full data URI exceeds the limit on CSS custom properties.
+            # The photo is used only by the projector and the photo booth.
             js=('globalThis.OMT_COVER=URL.createObjectURL(new Blob([Uint8Array.from(atob("'
                 + b64(file) + '"),c=>c.charCodeAt(0))],{type:"image/png"}));\n'
-                + 'document.documentElement.style.setProperty("--cover","url("+globalThis.OMT_COVER+")");\n'
                 + js)
-            css=css.replace('url('+file+')','var(--cover)')
         css=css.replace(file,uri)
     js='globalThis.ONE_MORE_WASM="'+b64('engine.wasm')+'";\n'+js
     notices=[web/'three-LICENSE.txt',web/'assets/ofl-oswald.txt',root/'DEPENDENCIES.txt']

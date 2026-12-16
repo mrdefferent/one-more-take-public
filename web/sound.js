@@ -17,6 +17,8 @@ export class Sound {
     this.hall = this.muted = this.foot = false;
     this.tension = 0;
     this.rolling = true;
+    this.volumes = {master:.8,voice:.72,score:.72,fx:.88};
+    this.title=false;
   }
   start() {
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -76,11 +78,14 @@ export class Sound {
     verb.normalize=false;
     verb.buffer=ir;
     verb.connect(limit);
-    this.room=this.gain(limit,1);
+    this.fx=this.gain(limit,1);
+    this.voice=this.gain(limit,1);
+    this.score=this.gain(limit,1);
+    this.room=this.gain(this.fx,1);
     this.room.connect(verb);
-    this.music=this.gain(this.room);
-    this.drone=this.gain(this.room);
-    this.rain=this.gain(limit);
+    this.music=this.gain(this.score);
+    this.drone=this.gain(this.score);
+    this.rain=this.gain(this.fx);
     this.motor=this.gain(this.room);
 
     // Reuse the same noise bank, starting each sound at a different offset.
@@ -143,11 +148,45 @@ export class Sound {
     if(!this.ctx) return;
     const now=this.ctx.currentTime, h=this.hall, t=this.tension;
     const ease=(node,v,tau)=>node.gain.setTargetAtTime(v,now,tau);
-    ease(this.master, this.muted ? 0 : .84, .025);
+    ease(this.master, this.muted ? 0 : this.volumes.master, .025);
+    for(const bus of ['voice','score','fx'])ease(this[bus],this.volumes[bus],.018);
     ease(this.rain, h ? .24 : .92, .48);
-    ease(this.music, (h ? .37 : 1)*(1-t)**2, .65);
+    ease(this.music, this.title ? .9 : (h ? .37 : 1)*(1-t)**2, .65);
     ease(this.motor, this.rolling ? (h ? .47 : .13) : 0, .15);
     ease(this.drone, .07 + (h ? .22 : 0) + t*.64, .6);
+  }
+  // Short voiced pulses shaped by vowel resonances. Each glyph chooses
+  // the timbre, while the line controls pitch and prosody.
+  blip(who,letter,index,emotion,end=false) {
+    if(!this.ctx||this.muted||!this.volumes.voice||!this.volumes.master)return;
+    const c=this.ctx, t=c.currentTime+.003;
+    const alice=who.startsWith('Алиса'),echo=who==='Знакомый голос';
+    const vowel=letter.toLowerCase();
+    const formants=/[ияеэы]/.test(vowel)?[385,1930]:/[оуюё]/.test(vowel)?[475,965]:[720,1350];
+    const inflection=emotion==='urgent'?1.18:emotion==='afraid'?.89:emotion==='warm'?1.06:1;
+    const hz=(alice?199:echo?89:119)*inflection*(1+.055*Math.sin(index*1.4)+rand(-.035,.035));
+    const duration=echo?.108:emotion==='urgent'?.062:.081;
+    const gain=this.gain(this.voice);
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(alice?.16:.18,t+.009);
+    gain.gain.linearRampToValueAtTime(.093,t+duration*.64);
+    gain.gain.linearRampToValueAtTime(0,t+duration);
+    const voice=c.createOscillator();
+    voice.type='sawtooth';
+    voice.frequency.setValueAtTime(hz,t);
+    voice.frequency.exponentialRampToValueAtTime(hz*(end?.81:alice?1.12:1.04),t+duration);
+    for(const [i,h] of formants.entries()){
+      const f=c.createBiquadFilter();f.type='bandpass';f.Q.value=i?4:2;
+      f.frequency.value=h*(alice?1.15:echo?.8:1);
+      voice.connect(f);f.connect(this.gain(gain,i?.49:1));
+    }
+    voice.start(t);voice.stop(t+duration);
+    this.tone(t,hz,duration,.042,hz*.91,.008,this.voice,0,'triangle');
+    this.hiss(t,alice?2100:1280,duration,.035,.012,this.voice);
+    if(echo){
+      this.tone(t,hz*1.44,.15,.036,69,.006,this.voice,-.24,'sawtooth');
+      this.tone(t+.086,hz*.94,.17,.05,hz*.57,.022,this.voice,.36,'triangle');
+    }
   }
   setMuted(v) {
     if(this.muted===!!v) return;
