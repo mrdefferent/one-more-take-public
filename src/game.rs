@@ -2,6 +2,7 @@
 use crate::{
     audio::Audio,
     hunt::{self, Sense, Threat},
+    negative::Exposure,
     puzzles::Puzzle,
     scene::{self, Block},
     story::*,
@@ -37,7 +38,12 @@ pub struct Game {
     pub target: Option<Point>,
     pub time: f32,
     pub resume: Option<Page>,
-    pub pulse: f32,
+    pub show_hint: bool,
+    exposure: Exposure,
+    // Delayed room sounds use play time, so a note cannot mask their onset.
+    cue: Option<(f32, &'static str)>,
+    quiet: f32,
+    footfall: f32,
     pub chase: bool,
     pub hint: f32,
 }
@@ -79,7 +85,11 @@ impl Game {
             target: None,
             time: 0.,
             resume: None,
-            pulse: 0.,
+            show_hint: false,
+            exposure: Exposure::default(),
+            cue: None,
+            quiet: 0.,
+            footfall: 0.,
             chase: false,
             hint: 0.,
         }
@@ -101,10 +111,23 @@ impl Game {
         self.scare = 0.;
         self.time = 0.;
         self.step = 0.;
-        self.hint = 7.;
+        self.hint = if self.run.stage == Stage::Meet {
+            7.
+        } else {
+            0.
+        };
         self.chase = false;
         self.alarm = 0.;
-        self.pulse = 0.;
+        self.show_hint = false;
+        self.exposure = Exposure::default();
+        self.exposure.folds = [
+            (self.run.stage >= Stage::Seats) as u8 as f32,
+            (self.run.seats & 1) as f32,
+            (self.run.seats >> 1 & 1) as f32,
+        ];
+        self.quiet = 0.;
+        self.footfall = 0.;
+        self.cue = None;
         self.target = None;
         self.resume = None;
         self.toast = ("", 0.);
@@ -139,27 +162,32 @@ impl Game {
         if self.run.stage == prev {
             return;
         }
-        self.hint = 6.;
         match self.run.stage {
             Stage::Phone => self.alarm = 0.,
-            Stage::Seats | Stage::Case => {
-                self.scare = 4.;
-                self.audio.fx("knock")
+            Stage::First => self.hint = 4.,
+            Stage::Seats => self.cue = Some((0.92, "fold_right")),
+            Stage::Power => self.cue = Some((1.85, "drag_left")),
+            Stage::Mic => {
+                self.audio.fx("light");
+                self.cue = Some((1.4, "knock"));
             }
-            Stage::Power => {
-                self.audio.fx("metal");
-                self.scare = 3.4
+            Stage::Show => self.cue = Some((0.89, "answer")),
+            Stage::Screen => {
+                self.exposure.age = 0.;
+                self.exposure.watched = 0.;
+                self.exposure.cut = false;
+                self.target = None;
             }
-            Stage::Mic => self.audio.fx("light"),
-            Stage::Warn => {
-                self.scare = 4.2;
-                // Turn toward the screen for the projection. The player can look away immediately after the lines.
-                self.run.yaw = (3.75 - self.run.x).atan2(self.run.z + 25.45);
-                self.run.pitch = 0.066;
-                self.audio.fx("projector")
+            Stage::Stub => {
+                self.audio.fx("cut");
+                self.scare = 2.7;
+                self.cue = Some((1.58, "punch"));
+                self.target = None;
             }
+            Stage::Warn => self.cue = Some((0.54, "fold_right")),
             Stage::Tape => {
-                self.audio.fx("knock");
+                self.scare = 2.8;
+                self.cue = Some((1.17, "drag_right"));
                 hunt::reset_at(&mut self.world, self.run.pos())
             }
             Stage::FindNote => self.audio.fx("breath"),
@@ -207,8 +235,10 @@ impl Game {
             zoom: at_booth,
             open: self.open,
             scare: self.scare,
+            exposure: self.exposure,
             danger: *self.world.resource::<Threat>(),
             reduced: self.prefs.reduced,
+            brightness: self.prefs.brightness.clamp(0., 1.),
         }
     }
     pub fn update(&mut self, dt: f32, blocks: &[Block]) {
@@ -245,6 +275,14 @@ impl Game {
         if paused {
             levels[0] *= 0.28
         }
+        let tension = if self.run.stage == Stage::Screen && zone == 2 {
+            0.28 + 0.70 * (self.exposure.watched / 4.).min(1.)
+        } else if self.cue.is_some() {
+            0.87
+        } else {
+            self.quiet.min(1.)
+        };
+        self.audio.tension(tension);
         self.audio.tick(zone, levels, dist, dt);
         let changed = play != self.grab;
         if changed {
@@ -276,6 +314,7 @@ impl Game {
         }
         if is_key_pressed(KeyCode::J) {
             self.just_opened = true;
+            self.show_hint = false;
             self.page = Page::Journal;
             return;
         }
@@ -283,7 +322,28 @@ impl Game {
         self.hint -= dt;
 
         self.bag -= dt;
-        self.pulse -= dt;
+        self.quiet = (self.quiet - dt).max(0.);
+        if let Some((wait, sound)) = self.cue {
+            if self.run.zone() == 1 {
+                self.cue = None
+            } else if wait > dt {
+                self.cue = Some((wait - dt, sound))
+            } else {
+                self.cue = None;
+                self.audio.fx(sound);
+                self.quiet = 1.8;
+            }
+        }
+        for (i, fold) in self.exposure.folds.iter_mut().enumerate() {
+            let found = [
+                self.run.stage >= Stage::Seats,
+                self.run.seats & 1 != 0,
+                self.run.seats & 2 != 0,
+            ][i];
+            if found && self.cue.is_none() {
+                *fold = (*fold + dt * 1.55).min(1.);
+            }
+        }
         self.alarm -= dt;
         if self.alarm <= 0. {
             if self.run.stage == Stage::Phone {
@@ -361,6 +421,7 @@ impl Game {
             self.run.z = p.y;
         }
         let delta = old.distance(self.run.pos());
+        self.exposure.stride += delta * 4.4;
         let prev = self.step;
         self.step += delta * 4.2;
         if (self.step / std::f32::consts::PI).floor() > (prev / std::f32::consts::PI).floor()
@@ -373,13 +434,24 @@ impl Game {
         }
         let view = view::direction(self.run.yaw, self.run.pitch);
         let eye = self.eye();
+        if self.run.stage == Stage::Screen && self.run.zone() == 2 {
+            if let Some(sound) = self.exposure.tick(eye, view, dt) {
+                if sound == "cut" {
+                    self.run.stage = Stage::Stub;
+                    self.follow(Stage::Screen, Page::Play);
+                    return;
+                } else {
+                    self.audio.fx(sound)
+                }
+            }
+        }
         self.target = aim(eye, view, blocks, self.door);
         let mut lure = None;
         if is_key_pressed(KeyCode::E) {
             if self.hidden {
                 self.hidden = false;
                 self.audio.fx("door");
-                self.hint = 3.
+                self.hint = 0.
             } else if let Some(Point(id, pos, _)) = self.target {
                 match id {
                     Spot::Door if self.run.stage >= Stage::First => {
@@ -402,7 +474,15 @@ impl Game {
                     Spot::Lure => {
                         lure = Some(pos.xz());
                         self.audio.fx("metal");
-                        self.toast = ("Машина гремит. Иди в обход.", 3.)
+                        self.toast = ("Машина гремит", 1.4)
+                    }
+                    _ if self.run.haunt()
+                        && danger.chase
+                        && dist < 5.3
+                        && !blocks.iter().any(|b| b.cuts(self.run.pos(), danger.pos))
+                        && !matches!(id, Spot::Return) =>
+                    {
+                        self.toast = ("Слишком близко", 0.9);
                     }
                     _ => {
                         let stage = self.run.stage;
@@ -417,7 +497,14 @@ impl Game {
                         if area != self.run.zone() {
                             self.audio.fx("door");
                             hunt::reset_at(&mut self.world, self.run.pos());
-                            self.hint = 6.;
+                            self.hint = if self.run.stage == Stage::Archive {
+                                4.
+                            } else {
+                                0.
+                            };
+                            self.quiet = 0.;
+                            self.cue = None;
+                            self.footfall = 0.;
                             self.target = None;
                             self.chase = false;
                             if self.run.zone() == 1 {
@@ -425,9 +512,16 @@ impl Game {
                             }
                             self.save(0)
                         }
-                        if id == Spot::S7 || id == Spot::S14 {
-                            self.scare = 3.2;
-                            self.audio.fx("breath")
+                        if self.run.seats != state.0 {
+                            self.cue = Some((
+                                0.63,
+                                if id == Spot::S7 {
+                                    "fold_left"
+                                } else {
+                                    "fold_right"
+                                },
+                            ));
+                            self.scare = 2.2;
                         }
                         self.follow(stage, p);
                         if !matches!(self.page, Page::Play) {
@@ -440,6 +534,7 @@ impl Game {
         if self.run.haunt() {
             self.world.insert_resource(Sense {
                 player: self.run.pos(),
+                look: view.xz(),
                 dt,
                 active: true,
                 noise: if delta == 0. {
@@ -456,16 +551,21 @@ impl Game {
                 lure,
                 frenzy: self.run.stage >= Stage::Alarm,
             });
+            let before = self.world.resource::<Threat>().pos;
             self.schedule.run(&mut self.world);
             let threat = self.world.resource::<Threat>();
             if threat.chase && !self.chase {
-                self.audio.fx("shock");
+                self.audio.fx("hush");
                 self.scare = 1.3
             }
             self.chase = threat.chase;
-            if dist < 7. && self.pulse < 0. {
-                self.audio.fx("heartbeat");
-                self.pulse = 0.49 + dist * 0.07
+            self.footfall += threat.pos.distance(before);
+            if self.footfall > 1.21 {
+                self.footfall %= 1.21;
+                let offset = threat.pos - self.run.pos();
+                let through_wall = blocks.iter().any(|b| b.cuts(self.run.pos(), threat.pos));
+                let gain = (1. - dist / 14.).clamp(0., 1.) * if through_wall { 0.47 } else { 1. };
+                self.audio.footfall(offset.dot(f.perp()) > 0., gain);
             }
             if threat.caught {
                 self.audio.fx("shock");
@@ -505,12 +605,18 @@ pub fn aim(eye: Vec3, dir: Vec3, blocks: &[Block], door: bool) -> Option<Point> 
             }
             let ray = p.1 - eye;
             let dot = dir.dot(ray.normalize_or_zero());
+            let reach = match p.0 {
+                Spot::Door | Spot::Booth | Spot::Street | Spot::Return | Spot::Alice => 2.24,
+                Spot::S7 | Spot::S8 | Spot::S14 | Spot::Wall => 1.48,
+                _ => 1.68,
+            };
             let cone = match p.0 {
                 Spot::Tea | Spot::Desk | Spot::Radio => 0.968,
                 Spot::Door | Spot::Booth | Spot::Return | Spot::Street => 0.68,
-                _ => 0.894,
+                Spot::S7 | Spot::S8 | Spot::S14 | Spot::Wall => 0.963,
+                _ => 0.925,
             };
-            dot >= cone && scene::visible(blocks, eye, p.1)
+            ray.length_squared() <= reach * reach && dot >= cone && scene::visible(blocks, eye, p.1)
         })
         .max_by(|a, b| {
             let score = |t: Vec3| dir.dot((t - eye).normalize_or_zero());

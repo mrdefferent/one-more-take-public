@@ -2,6 +2,7 @@ use crate::{
     alice::Alice,
     backrooms, foyer, hall,
     hunt::Threat,
+    negative::{Exposure, Reel},
     scene::{self, Block, Builder},
     story::{Run, Stage},
     usher,
@@ -67,7 +68,11 @@ pub struct View {
     wing: Vec<Mesh>,
     door: Vec<Mesh>,
     key: Vec<Mesh>,
-    projection: Vec<Mesh>,
+    reel: Reel,
+    usher: usher::Motion,
+    ticket: Vec<Mesh>,
+    stub: Vec<Mesh>,
+    seat: Vec<Mesh>,
     alice: Alice,
     mat: Material,
     film: Material,
@@ -84,11 +89,23 @@ pub struct Frame {
     pub open: f32,
     pub scare: f32,
     pub danger: Threat,
+    pub exposure: Exposure,
+    pub brightness: f32,
     pub reduced: bool,
 }
 fn parts(meshes: &[Mesh]) {
     for m in meshes {
         draw_mesh(m)
+    }
+}
+fn transformed(meshes: &[Mesh], transform: Mat4) {
+    // Macroquad copies the model matrix into the draw call before returning.
+    unsafe {
+        get_internal_gl().quad_gl.push_model_matrix(transform);
+    }
+    parts(meshes);
+    unsafe {
+        get_internal_gl().quad_gl.pop_model_matrix();
     }
 }
 impl View {
@@ -107,18 +124,13 @@ impl View {
         foyer::key(&mut b);
         let key = b.finish(1.2);
         let mut b = Builder::default();
-        b.sign(
-            3.75,
-            3.17,
-            -25.45,
-            11.42,
-            4.84,
-            0.,
-            "МАКСИМ\nО Б Е Р Н И С Ь",
-            0x291515,
-            0xf3ddc0,
-        );
-        let projection = b.finish(1.);
+        hall::cushion(&mut b, 0., 0., 0xa32635);
+        let seat = b.finish(0.51);
+        let slip = |stub| {
+            let mut b = Builder::default();
+            hall::ticket(&mut b, stub);
+            b.finish(0.61)
+        };
         let target = render_target_ex(
             960,
             540,
@@ -133,7 +145,11 @@ impl View {
             hall,
             wing,
             key,
-            projection,
+            reel: Reel::new(),
+            seat,
+            ticket: slip(false),
+            stub: slip(true),
+            usher: usher::Motion::default(),
             door: door_leaf(),
             alice: Alice::new(),
             mat: scene::material(),
@@ -184,26 +200,63 @@ impl View {
             render_target: Some(self.target.clone()),
             ..Default::default()
         };
+        let playing = !f.title && r.stage == Stage::Screen && r.zone() == 2;
+        if playing {
+            self.reel.expose(r, eye, f.exposure, &self.hall);
+        }
         set_camera(&cam);
         clear_background(Color::from_hex(0x07060a));
         let wing = eye.x > 20.;
         let dark = eye.z < -5. || wing;
         let flicker = if f.reduced || !dark {
             1.
-        } else if f.scare > 0. && f.scare < 1.8 {
-            0.75 + 0.25 * (t * 17.).cos()
-        } else if (t * 0.52).sin() > 0.981 {
-            0.91 + 0.085 * (t * 24.).sin()
+        } else if f.scare > 0. {
+            1. - 0.43 * (f.scare.min(2.) * 1.57).sin().abs()
         } else {
             1.
         };
+        let hall_level = match r.stage {
+            Stage::Seats => 0.77,
+            Stage::Case | Stage::Power => 0.54,
+            Stage::Mic => 0.67,
+            Stage::Show => 0.49,
+            Stage::Screen => 0.23,
+            Stage::Stub | Stage::Warn => 0.36,
+            _ => 1.,
+        };
+        self.mat.set_uniform(
+            "Night",
+            vec4(
+                if f.title { 0. } else { 1. },
+                hall_level,
+                if playing { f.exposure.fade() } else { 0. },
+                if r.haunt() { 0.61 } else { 1. },
+            ),
+        );
+        // Fluorescent tubes fail locally as the patrol passes underneath.
+        let shadow = if r.haunt() && !f.title && !f.reduced {
+            f.danger.pos
+        } else {
+            vec2(-80., 0.)
+        };
+        self.mat.set_uniform(
+            "Shadow",
+            vec4(
+                shadow.x,
+                shadow.y,
+                t,
+                if r.stage == Stage::Mic { 1. } else { 0. },
+            ),
+        );
         self.mat.set_uniform("Eye", eye.extend(flicker));
         self.mat
             .set_uniform("Beam", dir.extend(if !f.title && r.lamp { 1. } else { 0. }));
         self.mat.set_uniform(
             "Air",
             if wing {
-                vec4(0.032, 0.055, 0.066, 0.0023)
+                vec4(0.009, 0.018, 0.024, 0.0058)
+            } else if dark && !f.title {
+                vec4(0.013, 0.018, 0.029, 0.0026)
             } else {
                 vec4(0.088, 0.055, 0.064, 0.00072)
             },
@@ -220,8 +273,31 @@ impl View {
             }
             if f.title || eye.z < -4.95 || f.open > 0. {
                 parts(&self.hall);
-                if !f.title && r.stage >= Stage::Warn {
-                    parts(&self.projection)
+                {
+                    for (i, (x, z)) in [(5.36, -10.7), (2.14, -15.08), (10.46, -19.46)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let place = Mat4::from_translation(vec3(x, 0., z));
+                        let hinge = vec3(0., 0.474, 0.107);
+                        let a = if f.title { 0. } else { f.exposure.folds[i] };
+                        let angle = a * a * (3. - 2. * a) * 1.33;
+                        transformed(
+                            &self.seat,
+                            place
+                                * Mat4::from_translation(hinge)
+                                * Mat4::from_rotation_x(angle)
+                                * Mat4::from_translation(-hinge),
+                        );
+                        if f.title {
+                            continue;
+                        }
+                        if i == 0 && r.stage == Stage::Stub {
+                            transformed(&self.stub, place)
+                        } else if [r.stage <= Stage::First, r.seats & 1 == 0, r.seats & 2 == 0][i] {
+                            transformed(&self.ticket, place)
+                        }
+                    }
                 }
             }
             if !f.title {
@@ -230,15 +306,11 @@ impl View {
                     let center = (a + b) * 0.5;
                     let yaw = -side * FRAC_PI_2 * f.open
                         + if side < 0. { std::f32::consts::PI } else { 0. };
-                    // Local -X is the handle edge, mirror the two leaves about the opening.
-                    unsafe {
-                        get_internal_gl().quad_gl.push_model_matrix(
-                            Mat4::from_translation(vec3(center.x, 0., center.y))
-                                * Mat4::from_rotation_y(yaw),
-                        )
-                    }
-                    parts(&self.door);
-                    unsafe { get_internal_gl().quad_gl.pop_model_matrix() }
+                    transformed(
+                        &self.door,
+                        Mat4::from_translation(vec3(center.x, 0., center.y))
+                            * Mat4::from_rotation_y(yaw),
+                    );
                 }
             }
         }
@@ -252,29 +324,24 @@ impl View {
                 r.stage >= Stage::Warn && r.stage < Stage::Finish,
             );
         }
-        if f.title {
-            if t % 16. > 9. && t % 16. < 13.5 {
-                usher::draw(vec3(4., 0., -19.4), 0., t, false, false)
-            }
-        } else if r.haunt() {
+        if playing {
+            self.reel.project(f.exposure, f.reduced);
+        }
+        if !f.title && r.haunt() {
             let p = f.danger.pos;
-            usher::draw(vec3(p.x, 0., p.y), f.danger.yaw, t, f.danger.chase, r.lamp);
-        } else if r.zone() == 2 {
-            let z = if r.stage == Stage::Warn {
-                -11.2 + (2.6 - f.scare).max(0.) * 0.95
+            let delta = vec3(p.x, 1.46, p.y) - eye;
+            let d = delta.length();
+            let beam = if r.lamp {
+                ((dir.dot(delta.normalize_or_zero()) - 0.89) / 0.105).clamp(0., 1.)
+                    / (1. + 0.021 * d * d)
             } else {
-                -21.8
+                0.
             };
-            if f.scare > 0. || r.stage == Stage::Mic {
-                let pos = vec3(3.75, 0., z);
-                usher::draw(
-                    pos,
-                    (eye.x - pos.x).atan2(eye.z - pos.z),
-                    t,
-                    r.stage == Stage::Warn,
-                    r.lamp,
-                );
-            }
+            let light = (0.19 * (1. - d / 10.).clamp(0., 1.) + beam).min(1.);
+            self.usher
+                .draw(vec3(p.x, 0., p.y), f.danger.yaw, t, f.danger.chase, light);
+        } else {
+            self.usher = usher::Motion::default();
         }
         if !wing && eye.z < -4.9 {
             for i in 0..92 {
@@ -296,7 +363,12 @@ impl View {
         clear_background(BLACK);
         self.film.set_uniform(
             "Scene",
-            vec4(if f.reduced { 0. } else { t }, f.title as u8 as f32, 0., 0.),
+            vec4(
+                if f.reduced { 0. } else { t },
+                f.title as u8 as f32,
+                f.brightness,
+                0.,
+            ),
         );
         gl_use_material(&self.film);
         draw_texture_ex(

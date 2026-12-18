@@ -1,6 +1,6 @@
 #![allow(clippy::approx_constant)] // Surveyed lengths in metres, not angular constants.
-//! Hall three. All furnishings are still except the screen and the two leaves,
-//! which are drawn separately. The left aisle and the right aisle loop behind
+//! Hall three. The projection, three sprung chairs and two door leaves move,
+//! so they are drawn separately. The left aisle and the right aisle loop behind
 //! every row, even behind the seat that has been torn out.
 use crate::scene::Builder;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -264,6 +264,7 @@ fn proscenium(b: &mut Builder) {
     b.rail(MID + 0.14, 0.055, -22.82, 5.47, 0.022, -22.21, 0.013, BLACK);
     b.rail(5.47, 0.022, -22.21, 6.9, 0.022, -22.66, 0.013, BLACK);
     b.rail(6.9, 0.022, -22.66, 7.09, 0.022, -22.72, 0.022, STEEL);
+    b.box3(MID + 0.034, 1.424, -22.67, 0.025, 0.026, 0.038, 0xf32916);
     b.light(MID, 1.78, -22.01, 2.0, 0xffdb9a, 0.97);
 }
 
@@ -300,28 +301,28 @@ fn seating(b: &mut Builder) {
                     b.box3(x - 0.16, 0.51, z + 0.218, 0.112, 0.048, 0.079, 0x8b1c28);
                     continue;
                 }
-                b.box3(x, 0.474, z - 0.061, 0.738, 0.16, 0.513, cloth);
-                b.box3(x, 0.424, z - 0.319, 0.72, 0.096, 0.04, WINE);
+                if !clue {
+                    cushion(b, x, z, cloth);
+                }
                 b.box3(x, 0.775, z + 0.235, 0.754, 0.809, 0.142, 0x7a1b2d);
                 b.box3(x, 0.831, z + 0.164, 0.693, 0.686, 0.124, cloth);
                 b.box3(x, 1.151, z + 0.221, 0.712, 0.102, 0.188, cloth);
                 b.box3(x, 0.53, z + 0.315, 0.57, 0.037, 0.03, WOOD);
                 b.box3(x, 0.981, z + 0.32, 0.195, 0.091, 0.024, TRIM);
-                if clue {
-                    b.box3(x, 1.002, z + 0.342, 0.31, 0.174, 0.023, IVORY);
+                // All aisle tags use the same size. Tickets are small paper slips
+                // on their backs, drawn separately so they disappear on pickup.
+                if j == 0 || j == 6 {
                     b.sign(
                         x,
-                        1.017,
-                        z + 0.360,
-                        0.28,
-                        0.103,
+                        0.981,
+                        z + 0.337,
+                        0.178,
+                        0.081,
                         0.,
-                        &format!("{r}  /  {seat}"),
-                        0x561c24,
-                        IVORY,
+                        &format!("{seat}"),
+                        0x3c231c,
+                        TRIM,
                     );
-                    b.box3(x + 0.084, 0.94, z + 0.359, 0.089, 0.03, 0.012, 0x9f2c2e);
-                    b.light(x, 1.53, z + 0.596, 1.89, 0xffce84, 1.23);
                 }
                 if j == 0 {
                     b.box3(edge - s * 0.046, 0.52, z, 0.03, 0.158, 0.276, TRIM);
@@ -705,4 +706,31 @@ fn breaker(b: &mut Builder) {
         b.cyl(x - 0.06, 3.643, z + dz, 0.026, 3.56, BLACK);
     }
     b.light(x + 0.853, 1.89, z, 2.18, 0xff9e66, 1.22);
+}
+
+pub fn cushion(b: &mut Builder, x: f32, z: f32, cloth: u32) {
+    b.box3(x, 0.474, z - 0.061, 0.738, 0.16, 0.513, cloth);
+    b.box3(x, 0.424, z - 0.319, 0.72, 0.096, 0.04, WINE);
+}
+pub fn ticket(b: &mut Builder, stub: bool) {
+    let paper = if stub { 0xffd9a1 } else { 0xddc9a4 };
+    b.box3(0., 1.046, 0.352, 0.23, 0.112, 0.011, paper);
+    for y in [1.009, 1.078] {
+        b.box3(0., y, 0.36, 0.20, 0.006, 0.005, 0x8b4134)
+    }
+    b.box3(-0.062, 1.044, 0.36, 0.047, 0.047, 0.005, 0x862a24);
+    b.box3(0.038, 1.045, 0.36, 0.104, 0.013, 0.005, 0x6b3b2b);
+    if stub {
+        for n in -4..=4 {
+            b.box3(
+                n as f32 * 0.024,
+                1.086,
+                0.368,
+                0.014,
+                0.015,
+                0.009,
+                0x201016,
+            );
+        }
+    }
 }

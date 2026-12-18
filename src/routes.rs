@@ -142,6 +142,12 @@ fn chapter_branches_survive_save_and_reload() {
         device(&mut r, S::Switch, D::Switch);
         device(&mut r, S::Micro, D::Mic);
         device(&mut r, S::Lens, D::Projector);
+        assert_eq!(r.stage, Screen);
+        assert!(matches!(r.interact(S::S8), Page::Note(..)));
+        assert_eq!(r.stage, Screen);
+        r.stage = Stub;
+        reload(&mut r);
+        r.interact(S::S8);
         assert_eq!(r.stage, Warn);
         r.interact(S::Alice);
         assert_eq!(r.stage, Archive);
@@ -185,4 +191,48 @@ fn chapter_branches_survive_save_and_reload() {
         assert_eq!(!r.inventory()[3].0.is_empty(), photo);
         assert!(matches!(r.interact(S::Street), Page::End));
     }
+}
+
+#[test]
+fn existing_preferences_and_checkpoints_are_readable() {
+    let settings: crate::story::Settings = serde_json::from_str(
+        r#"{"volumes":[0.5,0.4,0.3,0.2],"sensitivity":0.24,"fullscreen":true,"reduced":true}"#,
+    )
+    .unwrap();
+    assert!(settings.fullscreen && settings.reduced);
+    assert_eq!(settings.sensitivity, 0.24);
+    assert_eq!(
+        settings.brightness,
+        crate::story::Settings::default().brightness
+    );
+    let mut r:Run=serde_json::from_str(r#"{"stage":"Warn","x":2.23,"z":-7.7,"yaw":0.1,"pitch":0.066,"seconds":287.5,"lamp":true,"unlocked":true,"close":true,"photo":false,"tea":true,"radio":false,"log":false,"poster":true,"seats":3,"ending":0,"selected":1,"deaths":0}"#).unwrap();
+    assert_eq!(r.stage, Warn);
+    assert!(matches!(r.interact(S::Alice), Page::Talk(..)));
+    assert_eq!(r.stage, Archive);
+}
+
+#[test]
+fn caller_and_projection_do_not_reveal_the_pursuer() {
+    let mut r = Run {
+        stage: Phone,
+        ..Default::default()
+    };
+    let Page::Talk(lines, _) = r.interact(S::Call) else {
+        panic!("Missing phone conversation")
+    };
+    assert_eq!(lines[0].0, "...");
+    r.stage = Show;
+    r.yaw = 1.3;
+    r.pitch = -0.19;
+    assert!(matches!(r.solve(D::Projector), Page::Play));
+    assert_eq!((r.yaw, r.pitch), (1.3, -0.19));
+    assert_eq!(r.stage, Screen);
+    r.interact(S::Alice);
+    assert_eq!(r.stage, Screen);
+    r.stage = Stub;
+    r.interact(S::Alice);
+    assert_eq!(r.stage, Stub);
+    r.interact(S::S8);
+    assert_eq!(r.stage, Warn);
+    assert_eq!(r.inventory()[0].0, "Два билета");
 }

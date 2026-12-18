@@ -62,7 +62,7 @@ impl Game {
                     16.,
                     FADE,
                 );
-                u.txt(1118., 665., "ВЕРСИЯ   0.3", 16., FADE);
+                u.txt(1118., 665., "ВЕРСИЯ   0.3.1", 16., FADE);
             }
             Play => self.hud(u),
             Pause => {
@@ -154,9 +154,10 @@ impl Game {
                     .iter()
                     .enumerate()
                 {
-                    u.slider(180. + i as f32 * 49., name, &mut self.prefs.volumes[i]);
+                    u.slider(165. + i as f32 * 43., name, &mut self.prefs.volumes[i]);
                 }
-                u.slider(382., "Чувствительность", &mut self.prefs.sensitivity);
+                u.slider(337., "Чувствительность", &mut self.prefs.sensitivity);
+                u.slider(380., "Яркость", &mut self.prefs.brightness);
                 if u.btn(
                     403.,
                     443.,
@@ -232,7 +233,7 @@ impl Game {
                         self.audio.blip(
                             who,
                             letter,
-                            if who == "Нечто"
+                            if who == UNKNOWN
                                 || (self.run.stage >= Stage::Warn && self.run.stage < Stage::Finish)
                             {
                                 2
@@ -246,13 +247,7 @@ impl Game {
                 }
                 u.rect(-640., 476., 2560., 700., 0x0e090b, 0.902);
                 u.rect(-640., 476., 2560., 1., GOLD, 0.56);
-                u.txt(
-                    178.,
-                    506.,
-                    who,
-                    31.,
-                    if who == "Нечто" { 0xf06a55 } else { GOLD },
-                );
+                u.txt(178., 506., who, 31., GOLD);
                 u.wrap(
                     178.,
                     562.,
@@ -396,45 +391,26 @@ impl Game {
                 u.rect(-800., top, 3000., h, 0x040307, 0.97)
             }
             u.center(640., 515., "В шкафу     /     E    Выйти", 25., GOLD);
-            if self.chase {
-                u.center(640., 559., "Он ещё рядом", 20., CREAM)
-            }
             return;
         }
-        if self.chase && r.haunt() {
-            u.rect(
-                -1000.,
-                -800.,
-                3400.,
-                2300.,
-                0x630310,
-                0.10 + 0.06 * (self.time * 6.).cos(),
-            );
-            u.center(640., 51., "НАЙДИ УКРЫТИЕ", 24., 0xff9370)
-        }
-        let w = u.width(r.job().0, 24.) + 54.;
-        u.rect(36., 34., w, 79., 0x0c0609, 0.78);
-        u.rect(36., 34., 2., 79., GOLD, 1.);
-        u.txt(
-            56.,
-            43.,
-            &format!("I    /    {}       ·       J   БЛОКНОТ", where_at(r)),
-            15.,
-            GOLD,
-        );
-        u.txt(56., 72., r.job().0, 24., CREAM);
         if self.hint > 0. {
             let s = if r.stage == Stage::Meet {
-                "W A S D   Ходьба      Мышь   Обзор      E   Действие      Tab   Вещи"
+                "W A S D   Ходьба      E   Действие      J   Блокнот      Tab   Вещи"
             } else if r.zone() == 3 {
-                "F   Фонарь      Ctrl   Красться      Shift   Бег      J   План"
+                "F   Фонарь      Ctrl   Красться      Shift   Бег      J   Блокнот"
             } else {
-                "J   Подсказки и улики      F   Фонарь"
+                "J   Блокнот      F   Фонарь"
             };
             u.rect(324., 657., 632., 42., 0x0c0609, 0.72);
             u.center(640., 663., s, 20., CREAM)
         }
-        if let Some(Point(_, _, name)) = self.target {
+        if let Some(Point(id, _, label)) = self.target {
+            let name = match id {
+                Spot::S8 if r.stage == Stage::Stub => "Корешок",
+                Spot::S7 | Spot::S8 | Spot::S14 => "Осмотреть",
+                Spot::Wall => "Решётка",
+                _ => label,
+            };
             let span = u.width(name, 23.) + 93.;
             u.rect(640. - span * 0.5, 405., span, 48., 0x120d0f, 0.9);
             u.rect(651. - span * 0.5, 413., 32., 32., GOLD, 1.);
@@ -444,7 +420,7 @@ impl Game {
         draw_circle(
             screen_width() * 0.5,
             screen_height() * 0.5,
-            u.scale * if self.target.is_some() { 3.5 } else { 2. },
+            u.scale * if self.target.is_some() { 2.5 } else { 1.4 },
             tint(CREAM, 0.95),
         );
         if self.pinned || self.bag > 0. {
@@ -472,16 +448,33 @@ impl Game {
             u.center(640., 619., "ПКМ    Осмотреть", 19., CREAM)
         }
     }
-    fn journal(&self, u: &Ui) {
+    fn journal(&mut self, u: &Ui) {
         u.panel(91., 51., 1098., 620.);
         u.txt(143., 92., "Записи Максима", 40., GOLD);
-        u.txt(145., 161., self.run.job().0, 24., CREAM);
-        let y = u.wrap(145., 204., 497., self.run.job().1, 17., CREAM);
+        u.rect(145., 148., 490., 1., GOLD, 0.4);
+        u.wrap(145., 171., 510., self.run.job().0, 21., CREAM);
         for (i, text) in self.run.clues().iter().rev().take(6).enumerate() {
-            u.txt(145., y + 25. + i as f32 * 32., text, 18., GOLD)
+            u.txt(145., 258. + i as f32 * 32., text, 17., GOLD)
         }
-        if self.run.stage >= Stage::Archive {
-            u.center(912., 102., "СЛУЖЕБНОЕ КРЫЛО", 21., GOLD);
+        if u.btn(
+            145.,
+            470.,
+            233.,
+            42.,
+            if self.show_hint {
+                "Скрыть подсказку"
+            } else {
+                "Нужна подсказка"
+            },
+        ) {
+            self.show_hint = !self.show_hint;
+            self.audio.fx("paper");
+        }
+        if self.show_hint {
+            u.wrap(145., 526., 494., self.run.job().1, 16., CREAM);
+        }
+        if self.run.stage >= Stage::Board {
+            u.center(912., 102., "СХЕМА ИЗ ЖУРНАЛА СМЕН", 21., GOLD);
             let map = |p: Vec2| vec2(912. + (p.x - 40.) * 13.4, 520. + p.y * 11.6);
             u.rect(711., 149., 402., 394., 0x523436, 0.83);
             for (i, (z, h, names)) in [
@@ -504,46 +497,8 @@ impl Game {
                     );
                 }
             }
-            for Point(id, loc, _) in POINTS
-                .iter()
-                .filter(|p| matches!(p.0, Spot::Hide | Spot::Lure))
-            {
-                let p = map(loc.xz());
-                u.rect(
-                    p.x - 4.,
-                    p.y - 4.,
-                    8.,
-                    8.,
-                    if *id == Spot::Hide {
-                        0x7ad9cd
-                    } else {
-                        0xec845a
-                    },
-                    1.,
-                )
-            }
-            u.center(
-                909.,
-                155.,
-                "Тоннель                         Сирена",
-                18.,
-                CREAM,
-            );
+            u.center(909., 155., "Тоннель", 18., CREAM);
             u.center(910., 550., "Вход из фойе", 19., GOLD);
-            if self.run.zone() == 3 {
-                let p = map(self.run.pos());
-                let a = self.run.yaw;
-                let d = vec2(a.sin(), -a.cos());
-                let dot = |v| u.o + (p + v) * u.scale;
-                draw_triangle(
-                    dot(d * 12.),
-                    dot(-d * 7. + d.perp() * 7.),
-                    dot(-d * 7. - d.perp() * 7.),
-                    YELLOW,
-                );
-            }
-            u.txt(847., 599., "Шкаф", 18., 0x7ad9cd);
-            u.txt(922., 599., "Шумовая машина", 18., 0xec845a)
         } else {
             for (i, (key, act)) in [
                 ("W A S D", "Ходьба"),
@@ -554,12 +509,14 @@ impl Game {
                 ("Tab", "Инвентарь"),
                 ("Колесо", "Сменить предмет"),
                 ("ПКМ", "Осмотреть предмет"),
+                ("Ctrl", "Красться"),
+                ("Shift", "Бег"),
                 ("Esc", "Пауза"),
             ]
             .iter()
             .enumerate()
             {
-                let y = 138. + i as f32 * 45.;
+                let y = 120. + i as f32 * 41.;
                 u.txt(750., y, key, 21., GOLD);
                 u.txt(884., y, act, 21., CREAM)
             }

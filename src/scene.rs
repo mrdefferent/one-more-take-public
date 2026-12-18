@@ -268,7 +268,7 @@ pub fn material() -> Material {
       varying vec3 pos,base;
       varying vec2 uv;
       varying vec4 baked;
-      uniform vec4 Eye,Beam,Air;
+      uniform vec4 Eye,Beam,Air,Night,Shadow;
       uniform sampler2D Texture;
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
@@ -279,9 +279,34 @@ pub fn material() -> Material {
         vec3 ray=pos-Eye.xyz;
         float d=max(length(ray),0.01);
         float cosine=dot(Beam.xyz,ray/d);
-        float lamp=smoothstep(.83,.975,cosine)*(.65+.47*smoothstep(.97,1.,cosine))*Beam.w;
+        // Muted peripheral spill and a narrow hot spot. Neither the throw
+        // nor the ambient term is tied to the screen aspect ratio.
+        float lamp=(.17*smoothstep(.82,.969,cosine)+.57*smoothstep(.944,.984,cosine)
+                    +.32*smoothstep(.978,.999,cosine))*Beam.w;
         vec3 light=mix(baked.rgb,vec3(1.),baked.w)*Eye.w;
-        light+=vec3(1.,.974,.845)*lamp*1.52/(1.+.019*d*d);
+        if(Night.x>.5 && pos.x>20.){
+            float fade=smoothstep(2.,12.,d);
+            vec3 cold=vec3(.46,.57,.68)*Night.w*(1.-.50*fade);
+            // A moving pool of darkness in the lamp circuit. Keep the
+            // emergency markers along the floor and the torch independent.
+            float dark=1.-smoothstep(.4,2.55,distance(pos.xz,Shadow.xy));
+            float high=smoothstep(.65,2.60,pos.y);
+            light*=mix(cold,vec3(.79,.75,.72),baked.w)*(1.-dark*high*.78);
+        }else if(Night.x>.5 && pos.z< -5.23){
+            float aisle=1.-smoothstep(.29,1.4,pos.y);
+            float warm=1.-smoothstep(0.,2.75,min(abs(pos.x+5.),abs(pos.x-12.5)));
+            float exitLight=1.-smoothstep(.1,2.35,abs(pos.z+5.3));
+            float screen=step(-25.63,pos.z)*step(pos.z,-25.522)*step(abs(pos.x-3.75),5.92);
+            float pool=.27*warm+.32*exitLight+.10*aisle;
+            vec3 house=vec3(.25,.32,.43)*(.32+.68*Night.y)+pool*Night.y;
+            float bulb=(.29+.46*Night.y)+.09*aisle;
+            float mic=1.-smoothstep(.12,1.32,distance(pos,vec3(3.75,1.51,-22.72)));
+            light+=vec3(1.7,1.05,.47)*mic*Shadow.w;
+            light*=mix(house,vec3(bulb),baked.w);
+            light+=vec3(.17,.22,.26)*Night.z*(1.-smoothstep(1.,14.,abs(pos.z+25.5)));
+            if(screen>.5 && baked.w>.5) light=vec3(.11,.14,.18)*(.50+.50*Night.y);
+        }
+        light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
         vec3 paint=base*texture2D(Texture,uv).rgb;
         float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
         vec3 result=paint*light*(1.+grain);
@@ -295,7 +320,7 @@ pub fn material() -> Material {
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
-            uniforms: ["Eye", "Beam", "Air"]
+            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
             ..Default::default()
@@ -336,6 +361,7 @@ pub fn film() -> Material {
             float mask=1.-smoothstep(.04,.67,uv.x);
             float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+floor(Scene.x*12.),vec2(.06711056,.00583715))))-.5;
             col*=vignette;
+            col=pow(max(col,vec3(0.)),vec3(1.0+(.48-Scene.z)*.52));
             col=mix(col,vec3(.035,.014,.019),Scene.y*(.19+.67*mask));
             col+=grain*.021;
             gl_FragColor=vec4(col,1.);

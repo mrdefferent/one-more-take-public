@@ -1,5 +1,5 @@
-//! Sight, sound and pursuit in the service wing. Only the last perceived point
-//! is retained. Losing the player behind a wall really breaks contact.
+//! The usher follows a patrol or an investigation. Only a visible target or an
+//! audible noise can update his memory. Lost targets leave a short trail.
 use crate::scene::Block;
 use bevy_ecs::prelude::*;
 use macroquad::prelude::{vec2, Vec2};
@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 #[derive(Resource, Default)]
 pub struct Sense {
     pub player: Vec2,
+    pub look: Vec2,
     pub dt: f32,
     pub active: bool,
     pub noise: f32,
@@ -25,18 +26,20 @@ pub struct Threat {
     pub caught: bool,
 }
 
-const SPAWN: Vec2 = vec2(40., -28.);
+// Cross the long corridor between rooms instead of walking its length.
+// This lets an attentive player see him slip between doorways before contact.
+const SPAWN: Vec2 = vec2(49., -13.);
 const PATROL: [Vec2; 10] = [
-    vec2(40., -7.),
-    vec2(31., -2.),
-    vec2(31., -18.),
+    vec2(31., -7.),
+    vec2(31., -23.),
     vec2(49., -18.),
     vec2(49., -2.),
-    vec2(40., -7.),
-    vec2(40., -28.),
+    vec2(31., -2.),
+    vec2(31., -18.),
     vec2(49., -23.),
-    vec2(31., -23.),
-    vec2(40., -14.),
+    vec2(49., -28.),
+    vec2(31., -28.),
+    vec2(49., -7.),
 ];
 
 const W: usize = 61;
@@ -86,6 +89,55 @@ impl Navigation {
 
     fn clear(&self, from: Vec2, to: Vec2) -> bool {
         !self.padded.iter().any(|b| b.cuts(from, to))
+    }
+
+    fn sightline(&self, from: Vec2, to: Vec2) -> bool {
+        !self.solid.iter().any(|s| s.cuts(from, to))
+    }
+
+    // Do not respawn in the player's view, including when a save is loaded at a junction.
+    fn spawn(&self, player: Vec2, seed: usize) -> (Vec2, usize) {
+        let choices = [
+            (SPAWN, 0),
+            (vec2(31., -13.), 9),
+            (PATROL[1], 2),
+            (PATROL[6], 5),
+            (PATROL[3], 0),
+            (PATROL[4], 9),
+            (PATROL[7], 5),
+            (PATROL[8], 2),
+        ];
+        let mut best = (SPAWN, 0);
+        let mut score = 0.;
+        for i in 0..choices.len() {
+            let (p, target) = choices[(seed + i) % choices.len()];
+            let dist = p.distance(player);
+            let blocked = !self.sightline(p, player);
+            if blocked && (14. ..=26.).contains(&dist) {
+                return (p, target);
+            }
+            let safety = dist + if blocked && dist >= 14. { 40. } else { 0. };
+            if safety > score {
+                score = safety;
+                best = (p, target)
+            }
+        }
+        best
+    }
+
+    // Extrapolate the last observed motion up to one corner. The actual player
+    // position is deliberately absent from these inputs.
+    fn guess(&self, from: Vec2, direction: Vec2, turn: f32) -> Option<Vec2> {
+        let side = direction.perp() * turn;
+        for heading in [direction, side, -side] {
+            for range in [4.5, 3., 2.] {
+                let end = from + heading * range;
+                if self.clear(from, end) {
+                    return Some(end);
+                }
+            }
+        }
+        None
     }
 
     fn nearest(&self, p: Vec2, require_access: bool) -> Option<usize> {
@@ -147,6 +199,13 @@ impl Navigation {
 #[derive(Component)]
 pub struct Usher {
     patrol: usize,
+    seed: u32,
+    first_sighting: f32,
+    pursuit: f32,
+    heading: Vec2,
+    peek: bool,
+    cooldown: [f32; 2],
+
     last: Vec2,
     memory: f32,
     distracted: f32,
@@ -161,6 +220,13 @@ impl Default for Usher {
     fn default() -> Self {
         Self {
             patrol: 0,
+            seed: 0x73aaf87,
+            first_sighting: 0.,
+            pursuit: 0.,
+            heading: Vec2::ZERO,
+            peek: false,
+            cooldown: [0.; 2],
+
             last: SPAWN,
             memory: 0.,
             distracted: 0.,
@@ -174,6 +240,26 @@ impl Default for Usher {
 }
 
 impl Usher {
+    fn draw(&mut self) -> u32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        self.seed
+    }
+    fn next_stop(&mut self, pos: Vec2) {
+        // Alternating cross-aisle and side routes leave pauses in the patrol.
+        let skip = match self.draw() % 8 {
+            0 => 2,
+            1 => 3,
+            _ => 1,
+        };
+        self.patrol = (self.patrol + skip) % PATROL.len();
+        if PATROL[self.patrol].distance(pos) < 4. {
+            self.patrol = (self.patrol + 1) % PATROL.len()
+        }
+        self.pause = 0.56 + (self.draw() % 140) as f32 * 0.01;
+        self.path.clear();
+    }
     fn advance(&mut self, nav: &Navigation, actor: &mut Threat, goal: Vec2, stride: f32) {
         let from = actor.pos;
         let next = if nav.clear(from, goal) {
@@ -225,13 +311,22 @@ pub fn reset(world: &mut World) {
     world.resource_mut::<Sense>().lure = None;
 }
 
-/// Saves keep the player's exact location. Start on the other side of the
-/// floor if the normal spawn would lie on top of the restored player or
-/// between them and the tunnel exit.
+/// The previous route and the exact saved position vary the entry point.
+/// Reset only at a scene boundary or on load, never on lost line of sight.
 pub fn reset_at(world: &mut World, player: Vec2) {
+    let old_seed = world.query::<&Usher>().single(world).unwrap().seed;
+    let seed = old_seed.wrapping_mul(1664525).wrapping_add(1013904223)
+        ^ player.x.to_bits().rotate_left(13)
+        ^ player.y.to_bits().rotate_left(19);
+    let (spawn, goal) = world
+        .resource::<Navigation>()
+        .spawn(player, (seed % 8) as usize);
     reset(world);
-    if player.distance(SPAWN) < 14.0 {
-        world.resource_mut::<Threat>().pos = PATROL[1];
+    world.resource_mut::<Threat>().pos = spawn;
+    for mut actor in world.query::<&mut Usher>().iter_mut(world) {
+        actor.patrol = goal;
+        actor.seed = seed.max(1);
+        actor.pause = 1.6;
     }
 }
 
@@ -253,10 +348,12 @@ pub fn update(
     let offset = input.player - out.pos;
     let dist = offset.length();
     let forward = vec2(out.yaw.sin(), out.yaw.cos());
-    let facing = forward.dot(offset.normalize_or_zero()) > 0.38;
-    let clear = !nav.solid.iter().any(|b| b.cuts(out.pos, input.player));
-    let visible_range = if input.light {
-        17.
+    let toward = offset.normalize_or_zero();
+    let facing = forward.dot(toward) > 0.34;
+    let clear = nav.sightline(out.pos, input.player);
+    let lit = input.light && (dist < 3.4 || input.look.dot(-toward) > 0.87);
+    let visible_range = if lit {
+        18.
     } else if input.frenzy {
         12.
     } else {
@@ -265,31 +362,69 @@ pub fn update(
     state.grace = (state.grace - dt).max(0.);
     state.memory = (state.memory - dt).max(0.);
     state.distracted = (state.distracted - dt).max(0.);
-    let can_sense = !input.hidden && state.grace <= 0.;
-    let sees = can_sense
-        && clear
-        && dist < visible_range
-        && (facing || dist < 2.2 || input.light || out.chase);
-    let hears = can_sense && dist < input.noise * if clear { 1. } else { 0.53 };
-
-    // A clattering machine can divert a distant pursuer, never one already
-    // within arm's reach. Silence after hiding leaves only the last sighting.
-    if let Some(at) = lure {
-        state.last = at;
-        state.memory = 15.;
-        state.distracted = 5.5;
-        state.pause = 0.;
-        out.chase = false;
+    for left in &mut state.cooldown {
+        *left = (*left - dt).max(0.)
     }
-    if (state.distracted <= 0. || dist < 2.1) && (sees || hears) {
+    let can_sense = !input.hidden && state.grace <= 0.;
+    let sees =
+        can_sense && clear && dist < visible_range && (facing || dist < 2.2 || lit || out.chase);
+    let hears = can_sense && dist < input.noise * if clear { 1. } else { 0.47 };
+
+    if let Some(at) = lure {
+        let machine = usize::from(at.x > 40.);
+        if state.cooldown[machine] <= 0. && dist >= 2.1 {
+            state.cooldown[machine] = 10.;
+            state.last = at;
+            state.memory = 14.;
+            state.distracted = 5.;
+            state.pause = 0.;
+            state.peek = false;
+            state.first_sighting = 0.;
+            state.heading = Vec2::ZERO;
+            out.chase = false;
+        }
+    }
+    let attentive = state.distracted <= 0. || dist < 2.1;
+    if attentive && sees {
+        let motion = input.player - state.last;
+        if state.first_sighting > 0. && motion.length_squared() > 0.00001 {
+            state.heading = motion.normalize_or_zero()
+        } else if state.first_sighting == 0. {
+            state.heading = toward
+        }
+        state.first_sighting += dt;
         state.last = input.player;
-        state.memory = if sees { 5. } else { 3.75 };
-        state.pause = 0.;
+        state.peek = true;
+        state.memory = 7.;
         state.distracted = 0.;
-        out.chase |= sees;
+        state.pause = 0.;
+        // A distant shape stops to listen. Calm players can duck out of sight.
+        if !out.chase && !lit && dist > 6.4 && state.first_sighting < 0.68 {
+            out.yaw = offset.x.atan2(offset.y);
+            return;
+        }
+        out.chase = true;
+    } else {
+        state.first_sighting = 0.;
+        if attentive && hears {
+            if state.memory == 0. {
+                state.pause = 0.35
+            }
+            // The position of a sound behind the wall is only approximate.
+            state.last = if clear {
+                input.player
+            } else {
+                input.player.round()
+            };
+            state.heading = toward;
+            state.memory = state.memory.max(5.0);
+            state.peek = true;
+            state.distracted = 0.;
+        }
     }
     if state.memory <= 0. {
         out.chase = false;
+        state.peek = false
     }
     if sees && dist < 0.83 && out.chase {
         state.touch += dt;
@@ -299,7 +434,11 @@ pub fn update(
     } else {
         state.touch = 0.;
     }
-
+    state.pursuit = if out.chase && sees {
+        state.pursuit + dt
+    } else {
+        0.
+    };
     if state.pause > 0. {
         state.pause -= dt;
         out.yaw += dt * 1.75;
@@ -311,33 +450,42 @@ pub fn update(
     } else {
         PATROL[state.patrol]
     };
+    // A sprint buys a gap. After a long straight run he can match that pace.
+    // Breaking sight forces him to slow and search again.
     let speed = if out.chase {
-        3.15
+        3.35 + 0.9 * ((state.pursuit - 2.) / 3.).clamp(0., 1.)
     } else if investigating {
-        2.22
+        if state.peek {
+            2.34
+        } else {
+            1.88
+        }
     } else {
-        1.52
+        1.54
     };
     let reached = out.pos.distance(goal) < if investigating { 1.0 } else { 0.45 };
     if reached && !(sees && out.chase) {
-        if investigating {
-            state.memory = 0.;
-            state.pause = 1.45;
-            state.distracted = 0.;
-            out.chase = false;
-            // Leave the hiding spot instead of camping the nearest locker.
-            state.patrol = (state.patrol + 1) % PATROL.len();
-        } else {
-            state.patrol = (state.patrol + 1) % PATROL.len();
-            state.pause = 0.55;
+        out.chase = false;
+        if investigating && state.peek {
+            state.peek = false;
+            let turn = if state.draw() % 2 == 0 { 1. } else { -1. };
+            if let Some(p) = nav.guess(out.pos, state.heading, turn) {
+                state.last = p;
+                state.memory = 4.;
+                state.pause = 0.75;
+                state.path.clear();
+                return;
+            }
         }
-        state.path.clear();
+        state.memory = 0.;
+        state.distracted = 0.;
+        state.next_stop(out.pos)
     } else {
         state.advance(
             &nav,
             &mut out,
             goal,
-            (speed + if input.frenzy { 0.58 } else { 0. }) * dt,
+            (speed + if input.frenzy { 0.33 } else { 0. }) * dt,
         );
     }
 }
@@ -379,9 +527,14 @@ mod tests {
     fn complete_patrol_without_crossing_walls() {
         let (mut w, mut s) = sim();
         w.resource_mut::<Sense>().hidden = true;
-        for p in PATROL {
+        let mut visits = [false; PATROL.len()];
+        for _ in 0..40 {
+            let target = w.query::<&Usher>().single(&w).unwrap().patrol;
+            let p = PATROL[target];
+            visits[target] = true;
             let mut eta = 0;
-            while step(&mut w, &mut s, 1).pos.distance(p) > 0.45 {
+            while w.query::<&Usher>().single(&w).unwrap().patrol == target {
+                step(&mut w, &mut s, 1);
                 eta += 1;
                 assert!(
                     eta < 800,
@@ -389,7 +542,64 @@ mod tests {
                     w.resource::<Threat>().pos
                 );
             }
+            assert!(w.resource::<Threat>().pos.distance(p) < 0.45);
         }
+        assert!(visits.into_iter().all(|b| b));
+    }
+
+    #[test]
+    fn all_checkpoints_restart_outside_sight() {
+        let (w, _) = sim();
+        let nav = w.resource::<Navigation>();
+        for cell in 0..CELLS {
+            if !nav.walkable[cell] {
+                continue;
+            }
+            let player = point(cell);
+            let (spawn, _) = nav.spawn(player, cell);
+            assert!(spawn.distance(player) >= 14., "too close at {player}");
+            assert!(!nav.sightline(spawn, player), "in view at {player}");
+            assert!(nav.clear(spawn, spawn), "invalid position {spawn}");
+        }
+    }
+    fn place(w: &mut World, p: Vec2) {
+        let mut actor = w.resource_mut::<Threat>();
+        actor.pos = p;
+        actor.yaw = 0.;
+    }
+
+    #[test]
+    fn flashlight_requires_a_clear_beam_and_pointing() {
+        let (mut w, mut s) = sim();
+        step(&mut w, &mut s, 102);
+        place(&mut w, vec2(40., -11.));
+        {
+            let mut sense = w.resource_mut::<Sense>();
+            sense.player = vec2(40., -22.);
+            sense.light = true;
+            sense.look = -Vec2::Y;
+        }
+        assert!(!step(&mut w, &mut s, 4).chase);
+        w.resource_mut::<Sense>().look = Vec2::Y;
+        assert!(step(&mut w, &mut s, 1).chase);
+    }
+    #[test]
+    fn silent_player_can_break_contact_during_distant_sighting() {
+        let (mut w, mut s) = sim();
+        step(&mut w, &mut s, 102);
+        place(&mut w, vec2(40., -20.));
+        w.resource_mut::<Sense>().player = vec2(40., -12.);
+        let first = step(&mut w, &mut s, 9);
+        assert!(!first.chase);
+        assert_eq!(first.pos, vec2(40., -20.));
+        w.resource_mut::<Sense>().player = vec2(35., -11.);
+        let search = step(&mut w, &mut s, 30);
+        assert!(!search.chase);
+        assert_eq!(
+            w.query::<&Usher>().single(&w).unwrap().last,
+            vec2(40., -12.)
+        );
+        assert!(search.pos.y > first.pos.y);
     }
     #[test]
     fn all_wing_zones_reachable() {
@@ -424,6 +634,10 @@ mod tests {
         w.resource_mut::<Sense>().active = true;
         w.resource_mut::<Sense>().player = vec2(40., -13.);
         assert!(!step(&mut w, &mut s, 97).chase);
+        // The patrol walks west during grace. Face the player only once
+        // sensing is live to test capture independently of its route.
+        step(&mut w, &mut s, 4);
+        place(&mut w, vec2(40., -18.));
         assert!(step(&mut w, &mut s, 8).chase);
         let caught = step(&mut w, &mut s, 65);
         assert!(caught.caught);
@@ -437,7 +651,7 @@ mod tests {
         step(&mut w, &mut s, 110);
         let locker = vec2(35., 0.5);
         w.resource_mut::<Sense>().player = locker;
-        w.resource_mut::<Threat>().pos = vec2(35., -3.);
+        place(&mut w, vec2(35., -3.));
         assert!(step(&mut w, &mut s, 5).chase);
         w.resource_mut::<Sense>().hidden = true;
         let after = step(&mut w, &mut s, 150);
@@ -448,7 +662,7 @@ mod tests {
     fn sprint_can_escape_even_during_alarm() {
         let (mut w, mut s) = sim();
         step(&mut w, &mut s, 101);
-        w.resource_mut::<Threat>().pos = vec2(40., -25.);
+        place(&mut w, vec2(40., -25.));
         let mut player = vec2(40., -22.);
         {
             let mut sense = w.resource_mut::<Sense>();
@@ -462,13 +676,13 @@ mod tests {
             w.resource_mut::<Sense>().player = player;
             assert!(!step(&mut w, &mut s, 1).caught);
         }
-        assert!(w.resource::<Threat>().pos.distance(player) > 4.);
+        assert!(w.resource::<Threat>().pos.distance(player) > 3.);
     }
     #[test]
     fn turn_toward_lure_and_ignore_visible_runner() {
         let (mut w, mut s) = sim();
         step(&mut w, &mut s, 101);
-        w.resource_mut::<Threat>().pos = vec2(40., -19.);
+        place(&mut w, vec2(40., -19.));
         w.resource_mut::<Sense>().player = vec2(40., -13.);
         assert!(step(&mut w, &mut s, 1).chase);
         let machine = vec2(42.4, -23.);

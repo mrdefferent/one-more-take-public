@@ -7,6 +7,7 @@ mod game;
 mod hall;
 mod hunt;
 mod menus;
+mod negative;
 mod puzzles;
 #[cfg(test)]
 mod routes;

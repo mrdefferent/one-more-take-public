@@ -2,35 +2,32 @@
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
-const CLOTH: u32 = 0x522833;
-const SHADOW: u32 = 0x291d29;
-const PANTS: u32 = 0x272633;
+const CLOTH: u32 = 0x43272c;
+const SHADOW: u32 = 0x211a22;
+const PANTS: u32 = 0x202128;
 const BOOT: u32 = 0x241d22;
-const TRIM: u32 = 0xb08851;
-const HIDE: u32 = 0xb7a194;
-const BONE: u32 = 0xe5d7b8;
-const STAIN: u32 = 0x6c1d22;
-const INK: u32 = 0x100d15;
-const FILM: u32 = 0x21171c;
+const TRIM: u32 = 0x846949;
+const HIDE: u32 = 0x9a887d;
+const BONE: u32 = 0xb29e82;
+const STAIN: u32 = 0x4c2523;
+const INK: u32 = 0x0b080c;
+const FILM: u32 = 0x1a151a;
 
 struct Figure {
     mesh: Mesh,
-    lit: bool,
+    illumination: f32,
 }
 
 impl Figure {
     fn face(&mut self, p: [Vec3; 4], pigment: u32) {
         let n = (p[1] - p[0]).cross(p[3] - p[0]).normalize_or_zero();
-        let key = n.dot(vec3(-0.45, 0.63, 0.64)).max(0.);
-        let rim = n.dot(vec3(0.82, 0.53, -0.22)).max(0.).powi(3);
-        let mut light = if self.lit {
-            vec3(1.0, 0.95, 0.85) * (0.56 + key * 0.8) + vec3(0.09, 0.14, 0.2) * rim
-        } else {
-            vec3(0.38, 0.42, 0.48) * (0.52 + key * 0.81) + vec3(0.22, 0.24, 0.31) * rim
-        };
-        if pigment == BONE {
-            light = light.max(Vec3::splat(0.57));
-        }
+        let key = n.dot(vec3(-0.35, 0.32, 0.86)).max(0.);
+        let rim = n.dot(vec3(0.76, 0.57, -0.28)).max(0.).powi(4);
+        // The pale mask and even the reflection in the eye go dark with the torch.
+        let spill = vec3(0.034, 0.049, 0.065) * (0.8 + 0.6 * n.y);
+        let light = spill
+            + vec3(0.041, 0.063, 0.074) * rim
+            + self.illumination * vec3(0.96, 0.946, 0.84) * (0.24 + 0.82 * key);
         let i = self.mesh.vertices.len() as u16;
         self.mesh.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
         let base = vec3(
@@ -39,11 +36,7 @@ impl Figure {
             (pigment & 255) as f32,
         );
         for point in p {
-            let c = if pigment == 0xffeecc {
-                base
-            } else {
-                base * light * (0.77 + 0.23 * point.y.clamp(0., 1.))
-            };
+            let c = base * light * (0.62 + 0.38 * point.y.clamp(0., 1.));
             self.mesh.vertices.push(Vertex {
                 position: point,
                 color: [c.x as u8, c.y as u8, c.z as u8, 255],
@@ -107,36 +100,25 @@ impl Figure {
         }
     }
 
-    fn mask(&mut self, neck: Vec3, t: f32, angry: bool) {
-        // A short sideways snap, a held stare, then a slow release.
-        let start = (t * 0.32).fract();
-        let twitch = (start * 38.).min(1.) * ((0.41 - start) * 4.8).clamp(0., 1.);
-        let tilt = if angry {
-            -0.23 + 0.11 * (t * 24.).sin()
-        } else {
-            0.12 - 0.68 * twitch
-        };
-        let yaw = if angry {
-            0.09 * (t * 13.).sin()
-        } else {
-            0.32 * (t * 2.4).sin() - 0.13 * twitch
-        };
-        let rot = Quat::from_rotation_y(yaw)
-            * Quat::from_rotation_z(tilt)
-            * Quat::from_rotation_x(0.08 * (t * 3.).sin());
+    fn mask(&mut self, neck: Vec3, t: f32, pursuit: f32) {
+        // The head turns quickly to listen, then hangs still. During a chase
+        // the shoulders keep moving while the face stays level with the player.
+        let start = (t * 0.171).fract();
+        let listen = (start * 54.).min(1.) * ((0.51 - start) * 3.9).clamp(0., 1.);
+        let tilt = -0.09 - (1. - pursuit) * 0.29 * listen;
+        let yaw = (1. - pursuit) * (0.36 * (t * 1.47).sin() - 0.39 * listen);
+        let nod = 0.29 - 0.19 * pursuit + 0.064 * (t * 2.1).sin() - 0.17 * listen;
+        let rot =
+            Quat::from_rotation_y(yaw) * Quat::from_rotation_z(tilt) * Quat::from_rotation_x(nod);
         let at = |x, y, z| neck + rot * vec3(x, y, z);
         let ring = |h, z, w, d| [at(0., h, z), rot * Vec3::X * w, rot * Vec3::Z * d];
-        let jaw = if angry {
-            0.042 + 0.018 * (t * 13.).sin()
-        } else {
-            0.013 * (t * 2.).sin()
-        };
-        let chin = ring(-0.097 - jaw, 0.062, 0.063, 0.066);
-        let cheek = ring(0.057, 0.014, 0.147, 0.139);
-        let brow = ring(0.158, 0.005, 0.145, 0.15);
+        let jaw = 0.005 + 0.018 * pursuit + 0.006 * (t * 3.3).sin();
+        let chin = ring(-0.099 - jaw, 0.04, 0.084, 0.08);
+        let cheek = ring(0.039, 0.012, 0.127, 0.139);
+        let brow = ring(0.158, 0.005, 0.132, 0.15);
         self.band(ring(-0.107 - jaw, 0.051, 0., 0.), chin, 10, 0x645446);
-        self.band(chin, cheek, 10, 0xba9d85);
-        self.band(cheek, brow, 10, 0xdac8ac);
+        self.band(chin, cheek, 10, 0x927f6e);
+        self.band(cheek, brow, 10, 0x635750);
         self.band(brow, ring(0.238, -0.022, 0.097, 0.092), 10, 0x604e49);
         // Sloping, short-peaked uniform cap and tarnished badge.
         let peak = ring(0.164, -0.006, 0.162, 0.169);
@@ -172,99 +154,108 @@ impl Figure {
             TRIM,
         );
 
-        // Two halves of a blank plaster face pull away from the splice.
+        // The cap shades a single open socket. The other side is painted over.
         for d in [-1., 1.] {
             let e = |x: f32, y, z| at(x * d, y, z);
+            // Keep the same outward-facing winding across the mirrored halves.
+            let panel = |mut p: [Vec3; 4]| {
+                if d < 0. {
+                    p.reverse();
+                }
+                p
+            };
+            let temple = e(0.114, 0.067, 0.109);
+            let lip = e(0.082, -0.031, 0.131);
+            let cheek = e(0.056, 0.039, 0.161);
+            let hinge = e(0.081, -0.057 - jaw, 0.093);
+            let edge = e(0.027 - d * 0.009, -0.093 - jaw, 0.128);
+            let socket = e(0.019, 0.074, 0.164);
+            self.face(panel([cheek, temple, e(0.105, 0.132, 0.137), socket]), INK);
+            self.face(panel([lip, e(0.11, 0.01, 0.092), temple, cheek]), 0xbaa98d);
+            self.face(panel([hinge, lip, cheek, e(0.04, -0.04, 0.147)]), 0x908073);
+            self.face(panel([edge, hinge, lip, e(0.04, -0.04, 0.147)]), 0xb6a58b);
             self.face(
-                [
-                    e(0.025, 0.119, 0.151),
-                    e(0.085, 0.136, 0.151),
-                    e(0.118, 0.084, 0.127),
-                    e(0.067, 0.037, 0.157),
-                ],
-                INK,
+                panel([e(0.019, -0.003, 0.158), cheek, socket, e(0., 0.083, 0.165)]),
+                0x847265,
             );
+            let ridge = e(0.054, 0.102 + 0.011 * d, 0.161);
             self.face(
-                [
-                    e(0.041, 0.099, 0.155),
-                    e(0.104, 0.082, 0.144),
-                    e(0.065, -0.026, 0.139),
-                    e(0.049, 0.032, 0.153),
-                ],
-                0x332225,
+                panel([socket, ridge, e(0.112, 0.12, 0.139), e(0., 0.153, 0.158)]),
+                0x52433d,
             );
-            let crack = e(0.085, 0.049, 0.147);
-            let split = e(0.083, 0.014, 0.136);
-            self.limb(crack, split, 0.004, 0.003, 0x603f37);
-            self.limb(split, e(0.062, -0.054, 0.124), 0.003, 0., STAIN);
-            self.limb(split, e(0.089, 0.015, 0.107), 0.002, 0., INK);
-            let x = 0.071 + 0.005 * (t * 3. + d).sin();
-            let y = 0.091 + d * 0.004;
+            if d < 0. {
+                self.face(panel([cheek, temple, ridge, socket]), 0x86766a);
+                self.limb(temple, e(0.067, 0.074, 0.16), 0.004, 0.002, INK);
+                self.limb(e(0.067, 0.074, 0.16), cheek, 0.002, 0.003, INK);
+            } else {
+                let x = 0.052 + 0.009 * yaw.sin();
+                self.face(
+                    [
+                        e(x - 0.005, 0.076, 0.163),
+                        e(x, 0.07, 0.163),
+                        e(x + 0.007, 0.076, 0.163),
+                        e(x, 0.082, 0.163),
+                    ],
+                    0xd7ccaa,
+                );
+            }
+            let split = e(0.079, 0.015, 0.148);
+            self.limb(cheek, split, 0.004, 0.002, 0x533834);
+            self.limb(split, e(0.065, -0.065, 0.126), 0.003, 0., STAIN);
+            self.limb(split, e(0.095, 0.016, 0.113), 0.0018, 0., INK);
+            // A narrow vertical wound widens on the inhale.
+            let w = 0.027 + jaw * 0.56;
             self.face(
-                [
-                    e(x - 0.012, y, 0.16),
-                    e(x, y - 0.009, 0.16),
-                    e(x + 0.01, y, 0.16),
-                    e(x, y + 0.012, 0.16),
-                ],
-                0xffeecc,
-            );
-            self.face(
-                [
-                    e(0., 0.145, 0.15),
-                    e(0.024, 0.144, 0.15),
-                    e(0.058, 0.003, 0.147),
-                    e(0., -0.09 - jaw, 0.135),
-                ],
+                panel([
+                    edge,
+                    e(w + 0.009, -0.045, 0.155),
+                    cheek,
+                    e(0.001, 0.011, 0.163),
+                ]),
                 STAIN,
             );
             self.face(
-                [
-                    e(0., 0.088, 0.158),
-                    e(0.019, 0.075, 0.158),
-                    e(0.042, 0.004, 0.153),
-                    e(0., -0.096 - jaw, 0.142),
-                ],
+                panel([
+                    e(0., -0.11 - jaw, 0.142),
+                    e(w, -0.037, 0.16),
+                    e(0.017, 0.006, 0.162),
+                    e(0., 0.026, 0.165),
+                ]),
                 INK,
             );
-            for i in 0..6 {
-                let k = i as f32 / 6.;
-                let x = 0.024 + (k * 3.1).sin() * 0.014;
-                let y = 0.047 - (0.129 + jaw) * k;
-                let inner = 0.007 + (i % 3) as f32 * 0.004;
+            for i in 0..4 {
+                let y = -0.023 - i as f32 * 0.012 + d * 0.003;
+                let x = w * (0.81 - 0.087 * i as f32);
                 self.face(
-                    [
-                        e(x, y, 0.159),
-                        e(x, y - 0.017, 0.157),
-                        e(inner, y - 0.012, 0.164),
-                        e(inner, y - 0.006, 0.164),
-                    ],
+                    panel([
+                        e(x - 0.009, y - 0.006, 0.166),
+                        e(x, y - 0.007, 0.163),
+                        e(x, y + 0.002, 0.163),
+                        e(x - 0.004, y, 0.166),
+                    ]),
                     BONE,
                 );
             }
         }
         self.strip(
             &[
-                at(0., -0.067 - jaw, 0.153),
-                at(0., -0.155 - jaw, 0.168),
-                at(0.033, -0.23 - jaw, 0.13),
-                at(0.046 + 0.06 * (t * 6.).sin(), -0.32, 0.169),
+                at(0., -0.052 - jaw, 0.165),
+                at(0., -0.139 - jaw, 0.165),
+                at(0.016, -0.217 - jaw, 0.148),
+                at(0.017 + 0.022 * (t * 3.).sin(), -0.294, 0.163),
             ],
-            0.039,
+            0.028,
         );
     }
 
-    fn hand(&mut self, wrist: Vec3, d: f32, t: f32, grabbing: bool) {
-        let v = if grabbing {
-            vec3(-0.17 * d, 0.09, 0.98)
-        } else {
-            vec3(-0.13 * d, -0.94, 0.3)
-        };
+    fn hand(&mut self, wrist: Vec3, d: f32, t: f32, reach: f32) {
+        let angle = 0.23 + 1.35 * reach;
+        let v = vec3(-0.13 * d, -angle.cos(), angle.sin());
         let palm = wrist + v * 0.15;
-        self.limb(wrist, palm, 0.047, 0.072, HIDE);
-        self.limb(palm, palm + v * 0.036, 0.073, 0.0, HIDE);
+        self.limb(wrist, palm, 0.042, 0.063, HIDE);
+        self.limb(palm, palm + v * 0.036, 0.064, 0.0, HIDE);
         let outside = Vec3::X * d;
-        let bend = if grabbing { -Vec3::Y } else { -Vec3::Z };
+        let bend = vec3(0., -angle.sin(), -angle.cos());
         let punch = d < 0.;
         for i in 0..4 {
             let spread = i as f32 - 1.5;
@@ -274,7 +265,7 @@ impl Figure {
             } else {
                 1.0 - 0.09 * spread.abs()
             };
-            let joint = root + (v * 0.143 + outside * spread * 0.038) * l;
+            let joint = root + (v * 0.124 + outside * spread * (0.016 + reach * 0.018)) * l;
             let tip =
                 joint + l * (v * 0.087 + bend * (0.058 + 0.041 * (t * 7. + spread * 1.3).sin()));
             self.limb(root, joint, 0.019, 0.015, HIDE);
@@ -286,7 +277,7 @@ impl Figure {
         self.limb(thumb, thumb + v * 0.086 + bend * 0.029, 0.023, 0.002, HIDE);
         if punch {
             let pivot = palm + outside * 0.178 + v * 0.042;
-            let jaw = 0.035 + 0.025 * (t * 9.).cos();
+            let jaw = 0.018 + 0.042 * ((t * 2.9).cos().max(0.)).powi(3);
             for side in [-1., 1.] {
                 let back = palm - outside * 0.098 + v * (0.048 + 0.031 * side);
                 let nose = pivot + outside * 0.155 + side * v * jaw;
@@ -304,24 +295,33 @@ impl Figure {
         }
     }
 
-    fn pose(&mut self, t: f32, angry: bool) {
-        let pace = t * TAU * if angry { 1.9 } else { 0.75 };
-        let (stride, swing) = pace.sin_cos();
-        let run = if angry { 1. } else { 0. };
+    fn pose(&mut self, t: f32, motion: &Motion) {
+        let run = motion.pursuit;
+        let (stride, swing) = motion.phase.sin_cos();
+        let stride = stride * motion.walk;
+        let swing = swing * motion.walk;
+        // The shoulders roll in opposition to the hips. Let the crooked
+        // spine stretch before the arm comes forward, without a pose pop.
+        let breath = 0.012 * (t * 2.3).sin();
         let hip = vec3(
-            0.047 * stride,
-            1.053 - 0.093 * run + 0.041 * swing.abs(),
-            -0.061,
+            0.026 * stride,
+            1.053 - 0.057 * run + 0.039 * stride.abs(),
+            -0.068,
         );
-        let waist = hip + vec3(0., 0.248, 0.017);
-        let chest = hip + vec3(-0.047 * stride, 0.713 - 0.08 * run, 0.145 + 0.168 * run);
-        let neck = chest + vec3(0.034 * stride, 0.278 - 0.084 * run, 0.155 + 0.105 * run);
+        let waist = hip + vec3(0.021, 0.248, 0.017);
+        let chest = hip
+            + vec3(
+                -0.062 - 0.039 * stride,
+                0.689 - 0.087 * run + breath,
+                0.12 + 0.123 * run,
+            );
+        let neck = chest + vec3(-0.041, 0.25 - 0.092 * run, 0.184 + 0.045 * run + breath);
         for d in [-1., 1.] {
             let lift = (swing * d).max(0.);
             let foot = vec3(
-                d * 0.164,
-                0.098 + lift * (0.144 + 0.123 * run),
-                stride * d * (0.308 + run * 0.176),
+                d * 0.135,
+                0.098 + lift * (0.121 + 0.102 * run),
+                stride * d * (0.329 + run * 0.098),
             );
             let leg = hip + vec3(d * 0.121, 0., stride * d * 0.051);
             let middle = (leg + foot) * 0.5;
@@ -352,9 +352,9 @@ impl Figure {
             );
         }
         let low = hip - Vec3::Y * 0.119;
-        let wide = vec2(0.343, 0.194);
-        let slim = vec2(0.19, 0.135);
-        self.section(low, vec2(0.307, 0.245), waist, slim, SHADOW);
+        let wide = vec2(0.286, 0.189);
+        let slim = vec2(0.201, 0.144);
+        self.section(low, vec2(0.263, 0.217), waist, slim, SHADOW);
         self.section(waist, slim, chest, wide, CLOTH);
         self.section(
             chest,
@@ -382,7 +382,8 @@ impl Figure {
             TRIM,
         );
         self.limb(clasp, clasp + Vec3::Z * 0.014, 0.017, 0., INK);
-        self.limb(chest, neck, 0.099, 0.077, 0x83615a);
+        self.limb(chest, neck, 0.105, 0.079, 0x70554a);
+        self.limb(chest, chest.lerp(neck, 0.63), 0.125, 0.117, SHADOW);
         for d in [-1., 1.] {
             let lapel = chest + vec3(d * 0.176, 0.055, 0.164);
             let point = chest.lerp(waist, 0.175) + vec3(d * 0.117, 0., 0.211);
@@ -414,35 +415,60 @@ impl Figure {
                 let p = chest.lerp(waist, k) + vec3(d * 0.072, 0., 0.177 - k * 0.054);
                 self.limb(p, p + Vec3::Z * 0.022, 0.017, 0., TRIM);
             }
-            // Ragged coat tails pull backwards during the chase.
-            for i in 0..4 {
-                let u = i as f32;
-                let a = low + vec3(d * (0.079 + u * 0.058), 0.036, 0.205 - u * 0.071);
-                let edge = vec3(d * 0.055, 0., -0.076);
-                let end = a + vec3(
-                    d * 0.076,
-                    -0.301 - 0.103 * (u + t * 3.).sin(),
-                    -0.142 - 0.194 * run + 0.091 * stride * d,
-                );
-                self.face(
-                    [a, a + edge, end + edge, end + Vec3::Y * 0.113],
-                    if i % 2 == 0 { CLOTH } else { SHADOW },
-                );
-            }
-            let shoulder =
-                chest + vec3(d * 0.321, -d * (0.067 + 0.049 * swing), -d * stride * 0.072);
-            self.limb(chest, shoulder, 0.111, 0.131, CLOTH);
-            let reaching = angry && d > 0.;
-            let elbow =
-                shoulder + vec3(d * 0.158, -0.573 + 0.261 * run, -0.125 - 0.194 * stride * d);
-            let wrist = if reaching {
-                elbow + vec3(-0.192, 0.109 + 0.099 * swing, 0.664)
-            } else {
-                elbow + vec3(d * 0.027, -0.575 + 0.138 * run, 0.247 - 0.182 * stride * d)
+            // Share the eight-sided waist profile so the hem stays stitched
+            // to the hips from every view, even when the coat flares.
+            let panel = |i: usize| {
+                let angle = (i as f32 + 0.5) * TAU / 8.;
+                let (x, z) = angle.sin_cos();
+                let seam = low + vec3(d * x * 0.263, 0., z * 0.217);
+                let flutter = (t * 2.4 + angle).sin() * (0.018 + 0.032 * run);
+                let drop = [0.04, 0.295, 0.421, 0.392][i];
+                let hem = seam
+                    + vec3(
+                        d * x * (0.043 + flutter),
+                        -drop + 0.019 * d * swing,
+                        d * stride * 0.131 * x + z * 0.047 - 0.32 * run * drop,
+                    );
+                (seam, hem)
             };
-            self.limb(shoulder, elbow, 0.146, 0.08, CLOTH);
+            let mut prev = panel(0);
+            for i in 1..=3 {
+                let next = panel(i);
+                self.face([prev.0, prev.1, next.1, next.0], SHADOW);
+                self.limb(prev.0, prev.1, 0.009, 0.005, BOOT);
+                prev = next;
+            }
+            let back = panel(3);
+            let split = low - Vec3::Z * (0.217 * (TAU / 16.).cos());
+            self.face(
+                [
+                    back.0,
+                    back.1,
+                    split + vec3(d * 0.039, -0.387, -0.062 - 0.14 * run),
+                    split,
+                ],
+                SHADOW,
+            );
+            let shoulder =
+                chest + vec3(d * 0.273, -d * (0.075 + 0.022 * swing), -d * stride * 0.079);
+            self.limb(chest, shoulder, 0.118, 0.103, CLOTH);
+            let reach = if d > 0. { run * run } else { 0. };
+            let elbow = shoulder
+                + vec3(
+                    d * (0.111 + 0.055 * reach),
+                    -0.53 + 0.12 * run + 0.049 * reach,
+                    -0.085 - 0.159 * stride * d + 0.171 * reach,
+                );
+            let wrist_angle = 0.28 - 0.32 * stride * d + 1.37 * reach;
+            let wrist = elbow
+                + vec3(
+                    d * 0.025 - 0.167 * reach,
+                    -0.576 * wrist_angle.cos(),
+                    0.57 * wrist_angle.sin(),
+                );
+            self.limb(shoulder, elbow, 0.115, 0.078, CLOTH);
             // Discoloured seams and two rents parallel to the grain of the uniform.
-            let cuff = |k: f32, x: f32| shoulder.lerp(elbow, k) + vec3(x, 0., 0.149 - 0.061 * k);
+            let cuff = |k: f32, x: f32| shoulder.lerp(elbow, k) + vec3(x, 0., 0.119 - 0.036 * k);
             for (k, x) in [(0.30, -0.019), (0.36, 0.01)] {
                 self.face(
                     [
@@ -471,21 +497,21 @@ impl Figure {
             self.limb(
                 shoulder - Vec3::Y * 0.084,
                 shoulder + Vec3::Y * 0.086,
-                0.151,
-                0.114,
+                0.125,
+                0.099,
                 CLOTH,
             );
             self.limb(
                 shoulder + Vec3::Y * 0.085,
                 shoulder + Vec3::Y * 0.1,
-                0.115,
-                0.106,
+                0.101,
+                0.095,
                 TRIM,
             );
             self.limb(
                 shoulder + Vec3::Y * 0.1,
                 shoulder + Vec3::Y * 0.118,
-                0.106,
+                0.095,
                 0.,
                 SHADOW,
             );
@@ -499,7 +525,7 @@ impl Figure {
                     TRIM,
                 );
             }
-            self.hand(wrist, d, t, reaching);
+            self.hand(wrist, d, t, reach);
         }
         let spool = chest + vec3(-0.217, 0.016, 0.187);
         self.limb(spool - Vec3::Z * 0.097, spool, 0.034, 0.029, BOOT);
@@ -513,29 +539,62 @@ impl Figure {
             ],
             0.057,
         );
-        self.mask(neck, t, angry);
+        self.mask(neck, t, run);
     }
 }
 
-fn model(pos: Vec3, yaw: f32, t: f32, aggressive: bool, lit: bool) -> Mesh {
-    let mut figure = Figure {
-        mesh: Mesh {
-            vertices: Vec::with_capacity(3300),
-            indices: Vec::with_capacity(4950),
-            texture: None,
-        },
-        lit,
-    };
-    figure.pose(t, aggressive);
-    let rot = Quat::from_rotation_y(yaw);
-    for v in &mut figure.mesh.vertices {
-        v.position = pos + rot * v.position;
-    }
-    figure.mesh
+/// The stride clock is driven by distance, including during a search.
+/// Head and hand animation still run when the patrol stops to listen.
+#[derive(Default)]
+pub struct Motion {
+    last: Option<(Vec3, f32)>,
+    phase: f32,
+    walk: f32,
+    pursuit: f32,
 }
 
-pub fn draw(pos: Vec3, yaw: f32, t: f32, aggressive: bool, lit: bool) {
-    draw_mesh(&model(pos, yaw, t, aggressive, lit));
+impl Motion {
+    fn advance(&mut self, pos: Vec3, t: f32, chase: bool) {
+        let Some((prev, then)) = self.last.replace((pos, t)) else {
+            return;
+        };
+        let dt = t - then;
+        let step = pos.distance(prev);
+        if dt < 0. || step > 0.72 {
+            // Reload, or a change of scene.
+            *self = Self {
+                last: Some((pos, t)),
+                ..Default::default()
+            };
+            return;
+        }
+        let blend = 1. - (-dt * 10.).exp();
+        self.walk += (f32::from(step > 0.0001) - self.walk) * blend;
+        self.pursuit += (f32::from(chase) - self.pursuit) * blend;
+        self.phase = (self.phase + step * TAU / (1.52 + 0.49 * self.pursuit)) % TAU;
+    }
+
+    fn model(&self, pos: Vec3, yaw: f32, t: f32, illumination: f32) -> Mesh {
+        let mut figure = Figure {
+            mesh: Mesh {
+                vertices: Vec::with_capacity(4800),
+                indices: Vec::with_capacity(7200),
+                texture: None,
+            },
+            illumination: illumination.clamp(0., 1.),
+        };
+        figure.pose(t, self);
+        let rot = Quat::from_rotation_y(yaw);
+        for v in &mut figure.mesh.vertices {
+            v.position = pos + rot * v.position;
+        }
+        figure.mesh
+    }
+
+    pub fn draw(&mut self, pos: Vec3, yaw: f32, t: f32, chase: bool, illumination: f32) {
+        self.advance(pos, t, chase);
+        draw_mesh(&self.model(pos, yaw, t, illumination));
+    }
 }
 
 #[cfg(test)]
@@ -545,8 +604,11 @@ mod tests {
     #[test]
     fn animation_stays_grounded_and_fits_one_batch() {
         for run in [false, true] {
-            for frame in 0..32 {
-                let m = model(Vec3::ZERO, 0.73, frame as f32 * 0.073, run, frame % 2 == 0);
+            let mut motion = Motion::default();
+            for frame in 0..80 {
+                let t = frame as f32 * 0.073;
+                motion.advance(Vec3::Z * t * if run { 3.45 } else { 1.54 }, t, run);
+                let m = motion.model(Vec3::ZERO, 0.73, t, 1.);
                 assert!(m.vertices.len() < 9000);
                 assert!(m
                     .indices
@@ -559,5 +621,33 @@ mod tests {
                 assert!(m.vertices.iter().any(|v| v.position.y < 0.02));
             }
         }
+    }
+
+    #[test]
+    fn a_stationary_usher_listens_without_marching() {
+        let mut motion = Motion::default();
+        motion.advance(Vec3::ZERO, 1., false);
+        motion.advance(Vec3::Z * 0.1, 1.06, false);
+        let phase = motion.phase;
+        assert!(motion.walk > 0.);
+        motion.advance(Vec3::Z * 0.1, 2.06, false);
+        assert_eq!(motion.phase, phase);
+        assert!(motion.walk < 0.001);
+    }
+
+    #[test]
+    fn no_emissive_teeth_or_eyes() {
+        let motion = Motion::default();
+        let peak = |light| {
+            motion
+                .model(Vec3::ZERO, 0., 0., light)
+                .vertices
+                .iter()
+                .map(|v| *v.color[..3].iter().max().unwrap())
+                .max()
+                .unwrap()
+        };
+        assert!(peak(0.) < 32);
+        assert!(peak(1.) > 145);
     }
 }

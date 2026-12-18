@@ -73,6 +73,19 @@ impl Clip {
         }
     }
 
+    // For lateral cues the farther ear receives a delayed, less bright copy.
+    // Apply before the reflected paths, which arrive from the opposite side.
+    fn head_shadow(&mut self, side: f32) {
+        let ear = usize::from(side < 0.);
+        let mut delay = [0.; 19]; // 0.43 ms at 44.1 kHz
+        let mut low = 0.;
+        for (i, frame) in self.0.iter_mut().enumerate() {
+            let slot = i % delay.len();
+            low += 0.34 * (frame[ear] - low);
+            frame[ear] = std::mem::replace(&mut delay[slot], low);
+        }
+    }
+
     fn wav(&self) -> Vec<u8> {
         let data_size = self.0.len() as u32 * 4;
         let mut bytes = Vec::with_capacity(44 + data_size as usize);
@@ -193,18 +206,22 @@ fn projector() -> Clip {
 }
 
 fn pressure() -> Clip {
-    let mut c = Clip::new(8.);
-    for (hz, amp, pan) in [
-        (55., 0.041, -0.13),
-        (73.375, 0.059, 0.1),
-        (74., 0.041, -0.26),
-        (109.625, 0.024, 0.34),
-        (155., 0.008, -0.66),
-        (220.375, 0.01, 0.77),
+    // Irregular pressure in the ducts. Slightly detuned bass leaves a slow
+    // beat. The upper partials keep it audible on small speakers.
+    let mut c = Clip::new(18.7);
+    for (at, len, hz, pan) in [
+        (0.8, 6.4, 43.7, -0.16),
+        (8.6, 2.8, 48.4, 0.3),
+        (11.2, 5.3, 41.2, 0.11),
     ] {
-        c.layer(0., 8., pan, |t| {
-            let swell = 0.8 + 0.19 * (TAU * t * 0.125 + hz).cos();
-            (TAU * hz * t).sin() * amp * swell
+        c.layer(at, len, pan, |t| {
+            let phase = TAU * hz * t + 0.61 * (t * 2.95).sin();
+            let swell = (0.5 * TAU * t / len).sin().powi(2);
+            swell
+                * (0.095 * phase.sin()
+                    + 0.043 * (phase * 1.019).sin()
+                    + 0.041 * (phase * 2.004).sin()
+                    + 0.025 * (phase * 2.973).sin())
         });
     }
     c
@@ -229,6 +246,135 @@ fn chase() -> Clip {
 fn foley(key: &str, len: f32) -> Clip {
     let mut c = Clip::new(len);
     match key {
+        "boot_left" | "boot_right" => {
+            let p = if key == "boot_left" { -0.78 } else { 0.78 };
+            c.noise(0., 0.24, 340., 0.34, p);
+            c.tone(0., 0.26, (92., 36.), 0.24, p);
+            c.noise(0.117, 0.23, 1820., 0.14, p);
+            c.tone(0.141, 0.13, (321., 301.), 0.044, p);
+            c.head_shadow(p);
+            c.room(0.117, 0.49);
+        }
+        "fold_left" | "fold_right" => {
+            let p = if key == "fold_left" { -0.74 } else { 0.74 };
+            // Upholstery releases, the hinge sticks halfway, then the seat
+            // hits its wood stop. Each smaller squeak accelerates.
+            c.noise(0.01, 0.48, 860., 0.19, p);
+            let mut rng = Noise(0x11353);
+            let mut at = 0.114;
+            while at < 1.08 {
+                let u = at / 1.08;
+                let f = 201. + 157. * u + 18. * rng.next();
+                let a = 0.053 + 0.021 * rng.next();
+                c.tone(at, 0.126, (f, f * 0.78), a, p);
+                c.tone(at, 0.087, (f * 2.81, f * 2.65), a * 0.41, p);
+                at += 0.077 - 0.055 * u + 0.008 * rng.next();
+                if at > 0.43 && at < 0.58 {
+                    at = 0.58;
+                }
+            }
+            c.tone(1.107, 0.40, (135., 69.), 0.15, p);
+            c.tone(1.183, 0.32, (112., 61.), 0.06, p);
+            c.noise(1.107, 0.29, 340., 0.42, p);
+            c.head_shadow(p);
+            c.room(0.082, 0.31);
+            c.room(0.149, 0.17);
+        }
+        "punch" => {
+            // Two unequal clicks. The second is the spring snapping back.
+            for (at, level) in [(0.017, 1.), (0.222, 0.74)] {
+                c.noise(at, 0.054, 3180., 0.35 * level, -0.21);
+                for (hz, gain, decay) in [
+                    (479., 0.128, 0.08),
+                    (1559., 0.08, 0.22),
+                    (2413., 0.038, 0.107),
+                ] {
+                    c.tone(at, decay, (hz, hz * 0.987), gain * level, -0.21)
+                }
+            }
+            c.room(0.055, 0.23);
+        }
+        "behind" => {
+            // Dry and very close. The inhale passes the ear, cloth catches,
+            // the exhale ends abruptly, before the rest of the room returns.
+            let mut rng = Noise(0x87beb);
+            for (at, duration, p) in [(0.015, 0.51, -0.36), (0.68, 0.87, 0.85)] {
+                let (mut low, mut air) = (0., 0.);
+                c.layer(at, duration, p, |t| {
+                    let n = rng.next();
+                    low += 0.042 * (n - low);
+                    air += 0.274 * (n - air);
+                    let u = t / duration;
+                    let breath = (TAU * 0.5 * u).sin() * (1. - u).sqrt();
+                    let throat = (TAU * t * (134. - 19. * u) + 0.83 * (t * 83.).sin()).sin();
+                    breath * (0.225 * (air - low) + 0.267 * low + 0.028 * throat)
+                })
+            }
+            c.noise(0.518, 0.32, 2140., 0.112, 0.3);
+            c.noise(0.566, 0.22, 1367., 0.085, 0.73);
+        }
+        "cut" => {
+            // Film perforations clicking as the shutter coasts to a halt.
+            c.tone(0., 1.32, (95., 17.), 0.116, -0.33);
+            let mut at = 0.012;
+            for i in 0..14 {
+                let u = i as f32 / 14.;
+                let f = 475. - 280. * u;
+                c.noise(at, 0.053, 2090. - 1440. * u, 0.25 - 0.16 * u, -0.41);
+                c.tone(at, 0.081, (f, f * 0.81), 0.084 - u * 0.042, -0.41);
+                at += 1. / 24. + 0.173 * u * u;
+            }
+            c.tone(at, 0.25, (99., 46.), 0.113, -0.41);
+            c.room(0.082, 0.17);
+        }
+        "drag_left" | "drag_right" => {
+            let p = if key == "drag_left" { -0.78 } else { 0.78 };
+            let mut rng = Noise(0x10ab);
+            for (at, duration, level) in [(0.025, 0.59, 0.8), (0.97, 0.95, 1.)] {
+                c.tone(at, 0.39, (104., 56.), 0.077 * level, p);
+                let mut low = 0.;
+                c.layer(at, duration, p, |t| {
+                    low += 0.101 * (rng.next() - low);
+                    let rub = 0.75 + 0.25 * (t * (117. - t * 42.)).sin();
+                    let env = (TAU * 0.5 * t / duration).sin().powi(2);
+                    0.258 * low * level * env * rub
+                });
+            }
+            c.head_shadow(p);
+            c.room(0.054, 0.4);
+            c.room(0.137, 0.28);
+        }
+        "hush" => {
+            let mut rng = Noise(0xbefe);
+            let mut air = 0.;
+            c.layer(0., 0.62, 0., |t| {
+                let u = t / 0.62;
+                air += (0.16 - 0.14 * u) * (rng.next() - air);
+                let env = (u * 2.).min(1.) * ((1. - u) * 12.).min(1.);
+                env * (0.145 * air + 0.087 * (TAU * t * (90. - 34. * u)).sin())
+            });
+        }
+        "answer" => {
+            // A microphone test comes back in the wrong register and tempo.
+            for (at, length, hz, p) in [
+                (0.026, 0.19, 248., -0.1),
+                (0.15, 0.15, 256., -0.1),
+                (0.944, 0.61, 108., 0.41),
+                (1.29, 0.92, 93., 0.34),
+            ] {
+                c.noise(at, length * 0.48, 810., 0.31, p);
+                c.layer(at, length, p, |t| {
+                    let u = t / length;
+                    let phase = TAU * hz * t * (1. - 0.13 * u) + 1.8 * (45. * t).sin();
+                    let env = (t * 147.).min(1.) * (-5.8 * u).exp();
+                    env * (0.126 * phase.sin()
+                        + 0.054 * (3. * phase).sin()
+                        + 0.028 * (phase * 5.02).sin())
+                })
+            }
+            c.room(0.087, 0.31);
+            c.room(0.153, 0.16);
+        }
         "left" | "right" => {
             let p = if key == "left" { -0.23 } else { 0.23 };
             c.noise(0., 0.33, 165., 0.77, p);
@@ -384,6 +530,8 @@ fn syllable(actor: usize, emotion: usize, vowel: usize, variant: usize) -> Clip 
 }
 
 const EFFECTS: &[(&str, f32)] = &[
+    ("boot_left", 0.72),
+    ("boot_right", 0.72),
     ("left", 0.33),
     ("right", 0.33),
     ("click", 0.11),
@@ -401,9 +549,18 @@ const EFFECTS: &[(&str, f32)] = &[
     ("breath", 1.54),
     ("metal", 1.96),
     ("rustle", 1.02),
+    ("fold_left", 1.95),
+    ("fold_right", 1.95),
+    ("punch", 0.63),
+    ("behind", 1.61),
+    ("cut", 1.68),
+    ("drag_left", 2.72),
+    ("drag_right", 2.72),
+    ("hush", 0.76),
+    ("answer", 2.79),
 ];
 
-const INCIDENTS: [&str; 4] = ["rustle", "metal", "breath", "knock"];
+const INCIDENTS: [&str; 3] = ["rustle", "drag_left", "drag_right"];
 
 fn mix(zone: u8, distance: f32) -> [f32; 5] {
     // Piano, rain, motor, drone, heartbeat. In the booth we're always safe.
@@ -411,9 +568,18 @@ fn mix(zone: u8, distance: f32) -> [f32; 5] {
     match zone {
         0 => [0.88, 0.72, 0.29, 0.11, 0.],
         1 => [1., 0.94, 0.074, 0., 0.],
-        2 => [0., 0.19, 0.56, 0.41 + near * 0.34, near * 0.59],
-        3 => [0., 0.06, 0.09, 0.72 + near * 0.24, near * 0.71],
-        _ => [0., 0., 0.12, 0.86, 0.53 + near * 0.47],
+        // No proximity meter before the player has been spotted.
+        2 => [0., 0.10, 0.19, 0.46, 0.],
+        3 => [0., 0.055, 0.036, 0.67, 0.],
+        _ => [0., 0., 0.07, 0.68, 0.44 + near * 0.25],
+    }
+}
+
+fn ambience_gain(zone: u8, tension: f32) -> f32 {
+    if zone < 2 {
+        1.
+    } else {
+        (1. - tension).powi(2)
     }
 }
 
@@ -424,6 +590,7 @@ pub struct Audio {
     voices: Vec<Sound>,
     effects_gain: f32,
     voice_gain: f32,
+    tension: f32,
     zone: u8,
     incident_in: f32,
     incident: usize,
@@ -464,6 +631,7 @@ impl Audio {
             voices,
             effects_gain: 0.,
             voice_gain: 0.,
+            tension: 0.,
             zone: 0,
             incident_in: 5.,
             incident: 0,
@@ -475,6 +643,11 @@ impl Audio {
         }
     }
 
+    /// Call before tick. At full tension, keep only dialogue and live foley.
+    pub fn tension(&mut self, value: f32) {
+        self.tension = value.clamp(0., 1.);
+    }
+
     /// Zone 0 title, 1 safe room, 2 auditorium, 3 dark wing, 4 pursuit.
     /// Faders are master, score, effects and voices.
     pub fn tick(&mut self, zone: u8, volumes: [f32; 4], distance: f32, dt: f32) {
@@ -484,9 +657,24 @@ impl Audio {
         self.voice_in -= dt;
         if zone != self.zone {
             self.zone = zone;
-            self.incident_in = 4.8 + self.rng.next() * 1.8;
+            self.incident_in = 23. + self.rng.next() * 6.;
             if zone < 2 {
-                for name in INCIDENTS {
+                for name in INCIDENTS.into_iter().chain([
+                    "boot_left",
+                    "boot_right",
+                    "fold_left",
+                    "fold_right",
+                    "punch",
+                    "behind",
+                    "cut",
+                    "hush",
+                    "answer",
+                    "heartbeat",
+                    "breath",
+                    "shock",
+                    "metal",
+                    "knock",
+                ]) {
                     if let Some(sound) = self.effect(name) {
                         stop_sound(sound);
                     }
@@ -512,12 +700,14 @@ impl Audio {
             } else {
                 self.effects_gain
             };
-            let target = fader * level;
+            let target = fader * level * ambience_gain(zone, self.tension);
             let old = self.gains[i];
             if target == old {
                 continue;
             }
-            let speed = if i == 4 || (i == 3 && zone < 2) {
+            let speed = if self.tension > 0. && target < old {
+                16.
+            } else if i == 4 || (i == 3 && zone < 2) {
                 10.
             } else {
                 2.65
@@ -544,15 +734,14 @@ impl Audio {
             self.gains[i] = next;
         }
 
-        if zone == 3 || zone == 2 {
+        if zone == 3 && self.tension < 0.1 {
             self.incident_in -= dt;
             if self.incident_in <= 0. {
                 // Never play the same noise twice in a row.
-                let offset = 1 + ((self.rng.next() + 1.) * 1.49) as usize;
+                let offset = if self.rng.next() < 0. { 1 } else { 2 };
                 self.incident = (self.incident + offset) % INCIDENTS.len();
                 self.fx(INCIDENTS[self.incident]);
-                let interval = if zone == 3 { 9. } else { 21. };
-                self.incident_in = interval * (1. + self.rng.next() * 0.41);
+                self.incident_in = 35. + self.rng.next() * 12.;
             }
         }
     }
@@ -562,8 +751,21 @@ impl Audio {
         self.effects.get(i)
     }
 
+    pub fn footfall(&self, right: bool, gain: f32) {
+        if gain > 0. && self.effects_gain > 0. {
+            if let Some(sound) = self.effect(if right { "boot_right" } else { "boot_left" }) {
+                play_sound(
+                    sound,
+                    PlaySoundParams {
+                        looped: false,
+                        volume: self.effects_gain * gain,
+                    },
+                );
+            }
+        }
+    }
     pub fn fx(&mut self, key: &str) {
-        if self.effects_gain <= 0. {
+        if self.effects_gain <= 0. || (key == "heartbeat" && self.zone != 4) {
             return;
         }
         let name = match key {
@@ -637,6 +839,42 @@ mod tests {
         assert!(piano > 0. && rain > 0.);
         assert_eq!([drone, heartbeat], [0., 0.]);
         assert!(mix(4, 2.)[4] > mix(4, 12.)[4]);
+    }
+
+    #[test]
+    fn threat_is_not_a_proximity_radar_before_pursuit() {
+        assert_eq!(ambience_gain(1, 1.), 1.);
+        for zone in [2, 3] {
+            assert_eq!(mix(zone, 0.), mix(zone, 99.));
+            assert_eq!(ambience_gain(zone, 1.), 0.);
+            assert!(ambience_gain(zone, 0.75) < 0.07);
+        }
+    }
+
+    #[test]
+    fn lateral_foley_points_towards_its_source() {
+        for key in ["fold_left", "fold_right", "drag_left", "drag_right"] {
+            let (_, seconds) = EFFECTS.iter().find(|(k, _)| *k == key).unwrap();
+            let c = foley(key, *seconds);
+            let energy = |i: usize| c.0.iter().map(|s| s[i].powi(2)).sum::<f32>();
+            let ear = usize::from(key.ends_with("right"));
+            assert!(energy(ear) > 1.65 * energy(1 - ear), "{key}");
+        }
+    }
+
+    #[test]
+    fn microphone_answer_delayed_by_a_quiet_gap() {
+        let c = foley("answer", 2.79);
+        let energy = |from: f32, to: f32| {
+            c.0[(from * SR) as usize..(to * SR) as usize]
+                .iter()
+                .flatten()
+                .map(|s| s.powi(2))
+                .sum::<f32>()
+        };
+        let gap = energy(0.70, 0.88);
+        assert!(energy(0., 0.18) > 100. * gap);
+        assert!(energy(0.95, 1.13) > 100. * gap);
     }
 
     #[test]

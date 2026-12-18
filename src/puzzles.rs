@@ -13,7 +13,10 @@ const DARK: u32 = 0x3a2424;
 const LOAD: [usize; 5] = [6, 3, 7, 8, 5];
 const HEAD: [usize; 3] = [3, 7, 5];
 const FLASH: [usize; 4] = [2, 0, 3, 1];
-const CUTS: [(usize, usize); 5] = [(4, 1), (3, 6), (5, 4), (1, 3), (2, 5)];
+const SIGNAL_START: f32 = 0.5;
+const SIGNAL_END: f32 = SIGNAL_START + FLASH.len() as f32;
+const CUTS: [(usize, usize); 5] = [(4, 1), (3, 6), (4, 5), (3, 1), (2, 5)];
+const FLIP: usize = CUTS.len();
 const TIMING: [f32; 3] = [0.67, 0.28, 0.77];
 const RESET: usize = 20;
 const HINT: usize = 21;
@@ -38,22 +41,50 @@ impl Puzzle {
             .map(|(_, v)| v)
             .sum()
     }
+    fn assisted(&self) -> bool {
+        self.hint || self.misses >= 2
+    }
     fn needle(&self) -> f32 {
-        let speed = if self.hint || self.misses > 1 {
-            0.45
+        1. - ((self.clock * 0.78) % 2. - 1.).abs()
+    }
+    fn tolerance(&self) -> f32 {
+        if self.assisted() {
+            0.1
         } else {
-            0.78
-        };
-        1. - ((self.clock * speed) % 2. - 1.).abs()
+            [0.085, 0.073, 0.061][self.input.len()]
+        }
+    }
+    fn signal(&self, i: usize) -> usize {
+        // The line changes after a bad reply. Playback always matches the expected input.
+        (FLASH[i] + self.misses) % FLASH.len()
     }
     fn pulse(&self) -> Option<usize> {
-        let frame = self.clock % 5.;
+        let frame = self.clock - SIGNAL_START;
         let i = frame as usize;
-        if frame.fract() < 0.7 {
-            FLASH.get(i).copied()
+        if self.input.is_empty() && frame >= 0. && i < FLASH.len() && frame.fract() < 0.62 {
+            Some(self.signal(i))
         } else {
             None
         }
+    }
+    fn ends(&self, i: usize) -> (usize, usize) {
+        let (a, b) = CUTS[i];
+        if self.mask & (1 << i) == 0 {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+    fn film_ready(&self) -> bool {
+        let mut edge = 2;
+        for &piece in &self.input {
+            let (a, b) = self.ends(piece);
+            if a != edge {
+                return false;
+            }
+            edge = b;
+        }
+        self.input.len() == CUTS.len() && edge == 6
     }
     fn pressure(&self) -> usize {
         12 - self.input.len() * 4
@@ -76,8 +107,12 @@ impl Puzzle {
         let solved = match d {
             Case | Tape => {
                 if k != CHECK {
-                    let v = &mut self.dials[k % 3];
-                    *v = (*v + if k < 3 { 1 } else { 9 }) % 10;
+                    let index = k % 3;
+                    let delta = if k < 3 { 1 } else { 9 };
+                    self.dials[index] = (self.dials[index] + delta) % 10;
+                    if d == Tape && index + 1 < self.dials.len() {
+                        self.dials[index + 1] = (self.dials[index + 1] + delta) % 10;
+                    }
                     return (false, if d == Case { "click" } else { "light" });
                 }
                 self.dials == if d == Case { [9, 6, 1] } else { HEAD }
@@ -90,25 +125,56 @@ impl Puzzle {
                 self.mask ^ 0b10101 == 127
             }
             Mic => {
-                if (self.needle() - TIMING[self.input.len()]).abs() <= 0.1 {
+                if (self.needle() - TIMING[self.input.len()]).abs() <= self.tolerance() {
                     self.input.push(k);
                     if self.input.len() < 3 {
-                        return (false, "heartbeat");
+                        return (false, "click");
                     }
                     true
                 } else {
+                    if !self.assisted() {
+                        self.input.clear()
+                    }
                     false
                 }
             }
-            Projector | Pressure | Splice | Siren | Safe => {
+            Projector => {
+                if k >= FLIP {
+                    self.mask ^= 1 << (k - FLIP);
+                } else if let Some(slot) = self.input.iter().position(|&piece| piece == k) {
+                    self.input.remove(slot);
+                } else {
+                    self.input.push(k);
+                }
+                if self.input.len() < CUTS.len() {
+                    return (false, "click");
+                }
+                // Leave a failed splice in the gate so the player can inspect and repair it.
+                self.film_ready()
+            }
+            Siren => {
+                if self.clock < SIGNAL_END {
+                    return (false, "");
+                }
+                self.input.push(k);
+                if self.input.len() < FLASH.len() {
+                    return (false, "click");
+                }
+                let ok =
+                    (0..FLASH.len()).all(|i| self.input[FLASH.len() - 1 - i] == self.signal(i));
+                if !ok {
+                    self.clock = 0.;
+                    self.input.clear()
+                }
+                ok
+            }
+            Pressure | Splice | Safe => {
                 let target: &[usize] = match d {
-                    Projector => &[4, 2, 0, 3, 1],
                     Pressure => &[2, 0, 1],
                     Splice => &[1, 4, 3, 0, 2],
-                    Siren => &[1, 3, 0, 2],
                     _ => &[3, 2, 5],
                 };
-                if (d == Projector || d == Splice || d == Pressure) && self.input.contains(&k) {
+                if d != Safe && self.input.contains(&k) {
                     return (false, "");
                 }
                 self.input.push(k);
@@ -172,7 +238,12 @@ impl Puzzle {
 
     pub fn show(&mut self, ui: &Ui, d: Device, run: &Run, dt: f32) -> (bool, &'static str) {
         let prev = self.pulse();
-        self.clock += dt;
+        self.clock += dt
+            * if d == Mic && self.assisted() {
+                0.55
+            } else {
+                1.
+            };
         let fx = if d == Siren && prev.is_none() && self.pulse().is_some() {
             "light"
         } else {
@@ -181,7 +252,7 @@ impl Puzzle {
         let (title, task, hint) = match d {
             Case => (
                 "Кофр   /   Контрольные билеты",
-                "Поверни три колеса. Порядок сеансов указан на афише.",
+                "На крышке три пустых окошка. Под ними выцарапано «По порядку сеансов».",
                 if run.poster {
                     "Афиша сверху вниз — глаз, луна, ключ."
                 } else {
@@ -191,17 +262,17 @@ impl Puzzle {
             Switch => (
                 "Сцена   /   Реле",
                 "Зажги все лампы. Тумблер меняет и обе соседние лампы.",
-                "Сбрось схему. Переключи первые три тумблера и последний.",
+                "Начни с левого края. Если лампа погасла, переключи тумблер справа от неё.",
             ),
             Mic => (
                 "Проверка голоса",
-                "Лови стрелку в светлом секторе. Нужны три чистых импульса.",
+                "Подай три импульса подряд, когда стрелка в зелёном секторе.",
                 "Стрелка замедлена. Промах не стирает чистые импульсы.",
             ),
             Projector => (
                 "Протяжка плёнки",
-                "Выбирай куски по порядку. Соседние метки должны совпадать.",
-                "Начни с куска 2 — 5. За ним идёт 5 — 4, затем 4 — 1.",
+                "Состыкуй одинаковые метки. Повторный щелчок вынимает отрезок.",
+                "Сверяй конец отрезка с началом следующего. Ленту можно развернуть и на месте.",
             ),
             Fuse => (
                 "Щитовая   /   380 В",
@@ -215,33 +286,33 @@ impl Puzzle {
             ),
             Tape => (
                 "Магнитофон   /   Дорожка Лёши",
-                "Настрой три головки. На чистой записи все шкалы заполнены.",
-                "Если полоска укорачивается, поверни регулятор в другую сторону.",
+                "Совмести по две волны на каждом экране. Головки связаны ремнями.",
+                "Каждая ручка сдвигает и соседнюю справа. Начни с левой головки.",
             ),
             Pressure => (
                 "Сброс давления",
-                "Открой три клапана в порядке из письма. Запомни цвета труб.",
+                "На вентилях остались пятна краски. Лёша описал порядок в письме.",
                 "Солнце жёлтое. Море синее. Кровь красная.",
             ),
             Safe => (
                 "Хранилище   /   Нитратная плёнка",
-                "Набери номера труб в том порядке, в котором открывал клапаны.",
-                "Смотри таблички над трубами. Сначала жёлтая, затем синяя и красная.",
+                "Вместо инструкции под стеклом выцветший чертёж насосной.",
+                "Найди номера над трубами. Порядок тот же, что при сбросе давления.",
             ),
             Splice => (
                 "Монтаж   /   Сентябрь",
                 "Сначала сняли трубку. После стука сразу раздался шёпот.",
-                "Лёша сначала снял трубку. Затем услышал звон, стук, шёпот и гудки.",
+                "Считай стук и шёпот одним фрагментом. Куда поместится звон?",
             ),
             Siren => (
                 "Блокировка сирены",
-                "Следи за огнями. Повтори четыре сигнала в обратном порядке.",
-                "Журнал сигналов слева направо — 3, 1, 4, 2. Начни с последнего.",
+                "Дождись четырёх вспышек. Кнопка «Сбросить» повторит сигнал.",
+                "Нажми кнопки от последней вспышки к первой. После ошибки сигнал изменится.",
             ),
             Radio => (
                 "Вечерняя волна",
                 "Найди станцию с наклейки на крышке. Лови самый сильный сигнал.",
-                "Поверни на семь полных делений, затем на три малых.",
+                "Крайние кнопки меняют частоту на 1 МГц, внутренние — на одну десятую.",
             ),
         };
         ui.center(640., 140., title, 32., CREAM);
@@ -264,21 +335,22 @@ impl Puzzle {
                     ui.center(x, 282., &self.dials[i].to_string(), 42., CREAM);
                     btn(x - 63., 347., 126., 41., "−", 3 + i);
                     if d == Tape {
-                        let err = target.abs_diff(self.dials[i]);
-                        bar(
-                            x - 63.,
-                            406.,
-                            126.,
-                            1. - err as f32 * 0.12,
-                            if err == 0 { OK } else { GOLD },
-                        )
+                        let shift =
+                            (self.dials[i] as f32 - target as f32) * std::f32::consts::TAU / 10.;
+                        ui.rect(x - 80., 395., 160., 45., 0x100c0b, 1.);
+                        for j in 0..78 {
+                            let left = x - 78. + j as f32 * 2.;
+                            let phase = j as f32 * 0.17;
+                            ui.rect(left, 415. + phase.sin() * 15., 2., 4., GOLD, 0.9);
+                            ui.rect(left, 415. + (phase + shift).sin() * 15., 2., 4., OK, 0.9)
+                        }
                     }
                 }
                 if d == Case {
                     ui.center(
                         640.,
                         399.,
-                        "Луна   6          /          Ключ   1          /          Глаз   9",
+                        "ЗАЛ   № 3      •      КОНТРОЛЬНЫЕ КОРЕШКИ",
                         21.,
                         GOLD,
                     )
@@ -312,7 +384,7 @@ impl Puzzle {
                 let state = if is_switch {
                     format!("Свет   {} / 7", lit.count_ones())
                 } else {
-                    format!("Нагрузка   {} А    /    17 А", self.load())
+                    format!("Нагрузка   {} А", self.load())
                 };
                 ui.center(640., 389., &state, 22., GOLD)
             }
@@ -335,7 +407,15 @@ impl Puzzle {
                         0.75,
                     )
                 }
-                ui.rect(340. + 600. * (target - 0.1), 296., 120., 55., OK, 0.5);
+                let margin = self.tolerance();
+                ui.rect(
+                    340. + 600. * (target - margin),
+                    296.,
+                    margin * 1200.,
+                    55.,
+                    OK,
+                    0.5,
+                );
                 ui.rect(337. + 600. * self.needle(), 282., 6., 82., CREAM, 1.);
                 btn(512., 381., 256., 56., "Подать голос", 0);
             }
@@ -420,11 +500,11 @@ impl Puzzle {
                 };
                 let state = match d {
                     Splice => "Звон был до стука. Гудки прозвучали последними.".into(),
-                    Projector => "Старт   2           /           Конец   6".into(),
-                    Pressure => format!("{} атм      /      Солнце, море, кровь", self.pressure()),
+                    Projector => "Начало   2           /           Конец   6".into(),
+                    Pressure => format!("{} атм", self.pressure()),
                     _ => {
-                        if self.clock % 5. >= 4. {
-                            "Пауза".into()
+                        if self.clock >= SIGNAL_END {
+                            "Приём ответа".into()
                         } else {
                             "Передача сигнала".into()
                         }
@@ -440,22 +520,30 @@ impl Puzzle {
                         Splice | Projector if self.input.contains(&i) => OK,
                         _ => DARK,
                     };
-                    ui.rect(x - 32., 292., 64., 16., c, 1.);
-                    let frame = format!("{} — {}", CUTS[i].0, CUTS[i].1);
-                    btn(
-                        x - spacing * 0.465,
-                        326.,
-                        spacing * 0.93,
-                        58.,
-                        if d == Projector { &frame } else { label },
-                        i,
-                    );
+                    if d == Projector {
+                        btn(x - 60., 276., 120., 40., "Развернуть", FLIP + i);
+                    } else {
+                        ui.rect(x - 32., 292., 64., 16., c, 1.);
+                    }
+                    let cut = |i| {
+                        let (a, b) = self.ends(i);
+                        format!("{a} — {b}")
+                    };
+                    let frame = if d == Projector { cut(i) } else { label.into() };
+                    btn(x - spacing * 0.465, 326., spacing * 0.93, 58., &frame, i);
+                    if d == Projector {
+                        for y in [331., 375.] {
+                            for hole in 0..11 {
+                                ui.rect(x - 52. + hole as f32 * 10., y, 5., 4., c, 1.)
+                            }
+                        }
+                    }
                     let item = self
                         .input
                         .get(i)
                         .map(|&k| {
                             if d == Projector {
-                                format!("{} — {}", CUTS[k].0, CUTS[k].1)
+                                cut(k)
                             } else {
                                 labels[k].into()
                             }
@@ -465,20 +553,22 @@ impl Puzzle {
                 }
             }
         }
-        if self.hint {
-            ui.center(640., 447., hint, 19., OK)
-        } else if self.miss {
+        if self.miss {
             ui.center(
                 640.,
                 447.,
-                if d == Mic {
-                    "Мимо сектора. Попробуй снова."
-                } else {
-                    "Не сработало. Можно открыть подсказку."
+                match d {
+                    Mic if !self.assisted() => "Запись сорвалась. Начни заново.",
+                    Mic => "Стрелка замедлена. Промахи больше не сбрасывают запись.",
+                    Projector => "Плёнку закусило. Проверь стыки.",
+                    Siren => "Сигнал изменился.",
+                    _ => "Не сработало.",
                 },
                 20.,
                 HOT,
             )
+        } else if self.hint {
+            ui.center(640., 447., hint, 19., OK)
         }
         btn(323., 495., 164., 49., "Сбросить", RESET);
         btn(
@@ -521,14 +611,17 @@ pub fn enter_solution(d: Device) {
     let seq: &[usize] = match d {
         Case => &[3, 4, 4, 4, 4, 2, CHECK][..],
         Switch => &[0, 1, 2, 6, CHECK],
-        Projector => &[4, 2, 0, 3, 1],
+        Projector => &[FLIP + 2, FLIP + 3, 4, 2, 0, 3, 1],
         Fuse => &[0, 1, 3, CHECK],
         Engine => &[0, 1, 2, 1, 0, 1, 2, 1, CHECK],
-        Tape => &[0, 0, 0, 4, 4, 4, 2, 2, 2, 2, 2, CHECK],
+        Tape => &[0, 0, 0, 1, 1, 1, 1, 2, CHECK],
         Pressure => &[2, 0, 1],
         Safe => &[3, 2, 5],
         Splice => &[1, 4, 3, 0, 2],
-        Siren => &[1, 3, 0, 2],
+        Siren => {
+            p.clock = SIGNAL_END;
+            &[1, 3, 0, 2]
+        }
         Radio => &[3, 3, 3, 3, 3, 3, 3, 2, 2, 2, CHECK],
         Mic => {
             assert!(!p.press(Mic, 0).0);
@@ -546,6 +639,61 @@ pub fn enter_solution(d: Device) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn projector_rejects_backwards_cuts_and_can_be_fixed_in_place() {
+        let mut p = Puzzle::default();
+        for k in [4, 2, 0, 3, 1] {
+            assert!(!p.press(Projector, k).0)
+        }
+        assert!(p.miss);
+        p.press(Projector, 1);
+        assert_eq!(p.input, [4, 2, 0, 3]);
+        assert!(!p.press(Projector, 1).0);
+        assert!(!p.press(Projector, FLIP + 2).0);
+        assert!(p.press(Projector, FLIP + 3).0);
+    }
+    #[test]
+    fn changed_siren_can_be_replayed_and_answered() {
+        let mut p = Puzzle::default();
+        p.press(Siren, 3);
+        assert!(p.input.is_empty());
+        p.clock = SIGNAL_END;
+        for k in FLASH {
+            assert!(!p.press(Siren, k).0)
+        }
+        assert!(p.miss);
+        let replay = |p: &mut Puzzle| {
+            let mut code = [0; 4];
+            for (i, k) in code.iter_mut().enumerate() {
+                p.clock = 0.75 + i as f32;
+                *k = p.pulse().unwrap();
+            }
+            code
+        };
+        let code = replay(&mut p);
+        assert_ne!(code, FLASH);
+        p.press(Siren, RESET);
+        assert_eq!(code, replay(&mut p));
+        p.clock = SIGNAL_END;
+        for (i, k) in code.into_iter().rev().enumerate() {
+            assert_eq!(p.press(Siren, k).0, i == 3)
+        }
+    }
+    #[test]
+    fn microphone_accepts_assistance_without_losing_progress() {
+        let mut p = Puzzle {
+            clock: TIMING[0] / 0.78,
+            ..Default::default()
+        };
+        p.press(Mic, 0);
+        p.press(Mic, 0);
+        assert!(p.input.is_empty() && p.miss);
+        p.press(Mic, HINT);
+        p.press(Mic, 0);
+        p.press(Mic, 0);
+        assert!(p.miss);
+        assert_eq!(p.input.len(), 1);
+    }
     #[test]
     fn all_devices_can_be_solved() {
         for d in [
