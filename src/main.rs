@@ -1,0 +1,55 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod alice;
+mod audio;
+mod backrooms;
+mod foyer;
+mod game;
+mod hall;
+mod hunt;
+mod menus;
+mod puzzles;
+#[cfg(test)]
+mod routes;
+mod scene;
+mod story;
+mod ui;
+mod usher;
+mod view;
+use macroquad::prelude::*;
+use ui::*;
+const TITLE: &str = "Сеанс окончен";
+fn conf() -> macroquad::conf::Conf {
+    macroquad::conf::Conf {
+        miniquad_conf: Conf {
+            window_title: TITLE.into(),
+            window_width: 1280,
+            window_height: 720,
+            high_dpi: true,
+            ..Default::default()
+        },
+        draw_call_vertex_capacity: 12000,
+        draw_call_index_capacity: 20000,
+        ..Default::default()
+    }
+}
+#[macroquad::main(conf)]
+async fn main() {
+    let mut u = Ui::new();
+    u.resize();
+    clear_background(BLACK);
+    u.center(640., 320., TITLE, 60., CREAM);
+    next_frame().await;
+    let mut v = view::View::new();
+    let mut game = game::Game::new(&v.blocks).await;
+    loop {
+        u.resize();
+        let dt = get_frame_time().clamp(0.0001, 0.08);
+        game.update(dt, &v.blocks);
+        v.render(&game.run, game.frame());
+        game.overlay(&u, dt);
+        if game.exit {
+            break;
+        }
+        next_frame().await;
+    }
+}
