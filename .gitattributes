@@ -3,3 +3,4 @@
 *.ttf binary
 *.bin binary
 *.zip binary
+builds/*.zip linguist-generated
