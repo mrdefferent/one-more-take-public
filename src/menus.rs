@@ -62,7 +62,13 @@ impl Game {
                     16.,
                     FADE,
                 );
-                u.txt(1118., 665., "ВЕРСИЯ   0.3.1", 16., FADE);
+                u.txt(
+                    1118.,
+                    665.,
+                    concat!("ВЕРСИЯ   ", env!("CARGO_PKG_VERSION")),
+                    16.,
+                    FADE,
+                );
             }
             Play => self.hud(u),
             Pause => {

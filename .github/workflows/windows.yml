@@ -22,7 +22,7 @@ jobs:
           Copy-Item assets/*.txt dist/assets/
       - uses: actions/upload-artifact@v6
         with:
-          name: Seans-Okonchen-0.3.1-Win64
+          name: Seans-Okonchen-0.3.2-Win64
           path: dist/
           if-no-files-found: error
           retention-days: 7

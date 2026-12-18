@@ -1,4 +1,4 @@
-Сеанс окончен    •    0.3.1
+Сеанс окончен    •    0.3.2
 
 Rust dependencies and licenses. Font license notices are included separately.
 
