@@ -8,19 +8,8 @@ permissions:
 
 jobs:
   build:
-    name: Package ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: Win64
-            extension: zip
-          - os: ubuntu-latest
-            platform: Linux64
-            extension: tar.gz
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.platform == 'Linux64' }}
+    name: Package Win64
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,20 +17,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - run: cargo build --release --locked
       - shell: bash
-        run: python scripts/package.py "${{ matrix.platform }}" --tag "$GITHUB_REF_NAME"
+        run: python scripts/package.py "Win64" --tag "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@v4
         with:
-          name: game-${{ matrix.platform }}
-          path: dist/*.${{ matrix.extension }}
+          name: game-Win64
+          path: dist/*-Win64.zip
           if-no-files-found: error
-      - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: game-notes
           path: dist/notes.md
@@ -65,5 +51,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           body_path: dist/notes.md
-          files: dist/Seans-Okonchen-*
+          files: dist/Seans-Okonchen-*-Win64.zip
           fail_on_unmatched_files: true

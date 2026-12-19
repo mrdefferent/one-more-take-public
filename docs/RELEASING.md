@@ -26,7 +26,7 @@ Cargo registry/src соответствующего пакета. Сохрани
 ## Локальная проверка
 
 Python 3.11+ и Rust stable. После `cargo build --release --locked` на Windows выполни
-`python scripts/package.py Win64 --tag v0.3.5`, на Linux — `python3 scripts/package.py Linux64 --tag v0.3.5`.
+`python scripts/package.py Win64 --tag v0.3.5`.
 При нестандартной папке сборки укажи --bin-dir. Проверь dist/notes.md и архив в dist/.
 Несоответствие тега версии останавливает упаковку.
 
@@ -39,8 +39,6 @@ git tag v0.3.5
 git push origin v0.3.5
 ```
 
-Дождись Actions → Release. Windows обязателен, Linux опционален. При ошибке Linux проверь
-журнал Package Linux64. Публикация использует только готовые архивы. Право contents: write есть
-только у задания publish. Скачай ZIP с Releases, проверь файлы и запусти игру из чистой папки.
-Проверь звук, F3/F4, продолжение и сохранение в тестовом профиле. Для Linux проверь право запуска
-после распаковки tar.gz. Папки dist и builds не добавляй в Git.
+Дождись Actions → Release. Автоматически выпускается только ZIP для Windows x64.
+Право contents: write есть только у задания publish. Скачай ZIP с Releases и запусти игру из чистой папки.
+Проверь звук, F3/F4, продолжение и сохранение в тестовом профиле. Папки dist и builds не добавляй в Git.
