@@ -1,0 +1,69 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Win64
+            extension: zip
+          - os: ubuntu-latest
+            platform: Linux64
+            extension: tar.gz
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.platform == 'Linux64' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - shell: bash
+        run: python scripts/package.py "${{ matrix.platform }}" --tag "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-${{ matrix.platform }}
+          path: dist/*.${{ matrix.extension }}
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-notes
+          path: dist/notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: game-*
+          merge-multiple: true
+          path: dist
+      - name: Verify Windows package and release notes
+        run: |
+          test -s dist/notes.md
+          unzip -t dist/*-Win64.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: dist/notes.md
+          files: dist/Seans-Okonchen-*
+          fail_on_unmatched_files: true
