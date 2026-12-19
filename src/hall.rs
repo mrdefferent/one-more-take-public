@@ -2,6 +2,8 @@
 //! Hall three. The projection, three sprung chairs and two door leaves move,
 //! so they are drawn separately. The left aisle and the right aisle loop behind
 //! every row, even behind the seat that has been torn out.
+//! Plan: booth at z=-7.75, rows 8 to 1 heading towards the screen at -25.6.
+//! Keep the centre path at x=3.75 and both return aisles clear of debris.
 use crate::scene::Builder;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -312,6 +314,30 @@ fn seating(b: &mut Builder) {
                 // All aisle tags use the same size. Tickets are small paper slips
                 // on their backs, drawn separately so they disappear on pickup.
                 if j == 0 || j == 6 {
+                    // Piping catches a thin highlight. End seats have worn corners.
+                    b.rail(
+                        x - 0.332,
+                        1.171,
+                        z + 0.313,
+                        x + 0.332,
+                        1.171,
+                        z + 0.313,
+                        0.011,
+                        0x973946,
+                    );
+                    if (r + seat) % 3 == 0 {
+                        for k in 0..3 {
+                            b.box3(
+                                x + s * (0.21 + k as f32 * 0.025),
+                                1.12 - k as f32 * 0.009,
+                                z + 0.319,
+                                0.022,
+                                0.036,
+                                0.01,
+                                0xb07a59,
+                            );
+                        }
+                    }
                     b.sign(
                         x,
                         0.981,

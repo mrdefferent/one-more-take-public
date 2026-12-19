@@ -80,6 +80,7 @@ pub struct View {
     glow: RenderTarget,
     pub blocks: Vec<Block>,
     target: RenderTarget,
+    last_view: Option<(Vec3, Vec3, bool, bool, bool)>,
 }
 pub struct Frame {
     pub eye: Vec3,
@@ -95,6 +96,7 @@ pub struct Frame {
     pub exposure: Exposure,
     pub brightness: f32,
     pub reduced: bool,
+    pub puzzle: bool,
     pub detail: bool,
 }
 fn parts(meshes: &[Mesh]) {
@@ -162,6 +164,7 @@ impl View {
             glow: render_target(240, 135),
             blocks,
             target,
+            last_view: None,
         }
     }
     pub fn render(&mut self, r: &Run, f: Frame) {
@@ -178,7 +181,11 @@ impl View {
         };
         let aspect = screen_width() / screen_height();
         let w = (540. * aspect).round().clamp(320., 1920.) as u32;
+        // The device UI pauses the simulation. Reuse the last matching scene,
+        // including its bloom pass, while drawing the live puzzle every frame.
+        let key = (eye, dir, f.detail, r.lamp, f.reduced);
         if self.target.texture.width() as u32 != w {
+            self.last_view = None;
             self.target = render_target_ex(
                 w,
                 540,
@@ -189,6 +196,12 @@ impl View {
             );
             self.target.texture.set_filter(FilterMode::Nearest)
         }
+        let detail = f.detail && (eye.z < -5. || eye.x > 20.);
+        if f.puzzle && self.last_view == Some(key) {
+            self.present(f, detail);
+            return;
+        }
+        self.last_view = (!f.title).then_some(key);
         let cam = Camera3D {
             position: eye,
             target: eye + dir,
@@ -269,7 +282,7 @@ impl View {
                 vec4(0.088, 0.055, 0.064, 0.00072)
             },
         );
-        let detail = f.detail && dark;
+
         self.mat.set_uniform(
             "Detail",
             vec4(
@@ -418,6 +431,10 @@ impl View {
             );
             gl_use_default_material();
         }
+        self.present(f, detail);
+    }
+    fn present(&self, f: Frame, detail: bool) {
+        let t = f.time;
         set_default_camera();
         self.film.set_texture("Glow", self.glow.texture.clone());
         clear_background(BLACK);

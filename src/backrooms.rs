@@ -1,6 +1,9 @@
 #![allow(clippy::approx_constant)] // Surveyed lengths in metres, not angular constants.
 //! Backstage of the October. Three parallel routes through the wing, with
 //! sight lines along the aisles and short cuts around the machine rooms.
+//! Plan (x, z): paired workrooms west/east of x=40; entry at z=2,
+//! generator/archive, recording/editing, then pumps/vault. The tunnel at
+//! z=-30 joins the return lanes. Keep the central note and both exits clear.
 use crate::scene::Builder;
 use std::f32::consts::{FRAC_PI_2 as RIGHT, PI};
 
@@ -795,7 +798,9 @@ fn tunnel(b: &mut Builder) {
     for k in 0..10 {
         let x = 25.32 + k as f32 * 3.;
         b.box3(x, 2.75, -30.024, 0.231, 0.216, 3.81, IRON);
-        b.wall(x, 1.41, -31.7, 0.317, 2.82, 0.352, IRON);
+        // Offset the wall rib beside the letter instead of intersecting the paper.
+        let rib = if k == 5 { 41.02 } else { x };
+        b.wall(rib, 1.41, -31.7, 0.317, 2.82, 0.352, IRON);
         if k % 3 == 0 {
             b.glow(x, 2.389, -31.476, 0.157, 0.281, 0.102, 0xff3b25);
             b.light(x, 2.176, -30.81, 4.36, 0xf03721, 1.05);
@@ -811,33 +816,43 @@ fn tunnel(b: &mut Builder) {
     for h in [0.37, 0.714, 2.497] {
         b.rail(25.22, h, -31.574, 54.78, h, -31.574, 0.126, RUST);
     }
-    // A barred drain on the dark end. Fingers reach from behind the grille.
+    // Recessed storm drain, welded frame with sediment along the sill.
     b.box3(25.165, 1.28, -29.36, 0.134, 2.569, 2.35, BLACK);
     for j in -5..=5 {
         b.cyl(25.291, 1.231, -29.36 + j as f32 * 0.214, 0.036, 2.46, IRON);
     }
-    for s in [-1., 1.] {
-        let z = -29.36 + s * 0.49;
-        b.box3(25.284, 1.37, z, 0.21, 0.268, 0.186, 0x987668);
-        for j in 0..4 {
-            let h = 1.287 + j as f32 * 0.057;
-            let tip = 25.57 - (j as f32 - 2.).abs() * 0.034;
-            b.rail(25.36, h, z, tip, h - 0.012, z + 0.05 * s, 0.026, 0xc4a58f);
-            b.rail(
-                tip,
-                h - 0.012,
-                z + 0.05 * s,
-                tip - 0.028,
-                h - 0.091,
-                z + 0.079 * s,
-                0.021,
-                0xa58b7f,
-            );
+    for h in [0.09, 1.24, 2.46] {
+        b.box3(25.324, h, -29.36, 0.056, 0.078, 2.36, IRON);
+        for z in [-30.46, -28.26] {
+            b.box3(25.361, h, z, 0.026, 0.036, 0.036, RUST);
         }
+    }
+    for i in 0..11 {
+        let h = 0.04 + ((i * 5) % 7) as f32 * 0.023;
+        b.box3(
+            25.314,
+            0.13 + h * 0.5,
+            -30.43 + i as f32 * 0.214,
+            0.034,
+            h,
+            0.028,
+            RUST,
+        );
     }
     b.light(25.974, 1.34, -29.36, 3., 0xc39c7b, 0.76);
     // A camera faces the note, set so its lens lines up with the long aisle.
-    b.box3(40., 1.44, -31.818, 1.146, 1.16, 0.107, WOOD);
+    b.box3(40., 1.44, -31.818, 1.45, 1.16, 0.107, BLACK);
+    for y in [0.89, 1.99] {
+        b.box3(40., y, -31.69, 1.49, 0.072, 0.092, IRON);
+    }
+    for side in [-1., 1.] {
+        for i in 0..4 {
+            let x = 40. + side * (0.323 + i as f32 * 0.127);
+            b.cyl(x, 1.44, -31.69, 0.023, 1.1, STEEL);
+            b.cyl(x, 0.963, -31.69, 0.026, 0.076, RUST);
+        }
+    }
+    b.box3(40., 1.80, -31.75, 0.69, 0.053, 0.042, IRON);
     b.box3(40., 1.45, -31.746, 0.526, 0.784, 0.04, PAPER);
     for j in 0..10 {
         b.box3(

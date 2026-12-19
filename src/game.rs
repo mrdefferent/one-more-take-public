@@ -250,6 +250,7 @@ impl Game {
             danger: *self.world.resource::<Threat>(),
             reduced: self.prefs.reduced,
             detail: !self.prefs.simple_light,
+            puzzle: matches!(self.page, Page::Puzzle(_)),
             brightness: self.prefs.brightness.clamp(0., 1.),
         }
     }

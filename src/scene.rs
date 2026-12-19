@@ -287,7 +287,7 @@ pub fn material() -> Material {
       attribute vec4 color0;
       attribute vec4 normal;
       uniform mat4 Model, Projection;
-      varying mediump vec3 pos, base;
+      varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked; varying mediump float ao;
       void main(){
@@ -301,7 +301,7 @@ pub fn material() -> Material {
 #endif
       precision highp float;
       varying mediump float ao;
-      varying mediump vec3 pos,base;
+      varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked;
       uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
@@ -355,17 +355,17 @@ pub fn material() -> Material {
             vec2 q=abs(n.y)>.6?pos.xz:(abs(n.x)>.6?pos.zy:pos.xy);
             float wood=step(base.b*1.35,base.r)*step(base.r*.34,base.g);
             float velvet=step(base.g*2.3,base.r);
-            float metal=step(base.r*.94,base.g);
+            float metal=step(base.r*.94,base.g)*step(base.r,.62);
             float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
             float pit=hash(floor(pos*51.))-.5;
             float bump=mix(pit,grain*.45,wood)*(1.-smoothstep(2.,7.,d));
             vec3 axis=abs(n.y)>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);
-            n=normalize(n+axis*bump*.12);
+            n=normalize(n+axis*bump*.065);
             float diffuse=max(dot(n,V),0.);
             vec3 H=normalize(V+normalize(V+vec3(.07,-.05,0.)/d));
-            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.044,.19,metal)*(1.-velvet);
+            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.018,.085,metal)*(1.-velvet);
             spec+=.028*velvet*pow(1.-diffuse,3.);
-            relief=1.+bump*.13;
+            relief=1.+bump*.075;
             lamp*=.42+.58*diffuse;
         }
 #endif
