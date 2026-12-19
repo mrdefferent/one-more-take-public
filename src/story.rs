@@ -84,6 +84,8 @@ pub struct Settings {
     pub sensitivity: f32,
     pub fullscreen: bool,
     pub reduced: bool,
+    #[serde(default)]
+    pub simple_light: bool,
 }
 fn default_brightness() -> f32 {
     0.48
@@ -96,6 +98,7 @@ impl Default for Settings {
             sensitivity: 0.45,
             fullscreen: false,
             reduced: false,
+            simple_light: false,
         }
     }
 }

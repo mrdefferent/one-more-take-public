@@ -191,7 +191,20 @@ impl Game {
                 ) {
                     self.prefs.reduced = !self.prefs.reduced
                 }
-                if u.btn(403., 581., 474., 47., "Назад") {
+                if u.btn(
+                    403.,
+                    550.,
+                    474.,
+                    42.,
+                    if self.prefs.simple_light {
+                        "Освещение   /   Простое"
+                    } else {
+                        "Освещение   /   Расширенное"
+                    },
+                ) {
+                    self.prefs.simple_light = !self.prefs.simple_light;
+                }
+                if u.btn(403., 600., 474., 42., "Назад") {
                     self.close_settings(main)
                 }
             }

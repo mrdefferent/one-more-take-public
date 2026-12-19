@@ -23,6 +23,36 @@ impl Block {
         a.min(b).max_element().max(0.) <= a.max(b).min_element().min(1.)
     }
 }
+// 1 m cells. Keep the wide floor polygons out of the occluder set.
+// Each corner carries contact attenuation in the unused colour alpha channel.
+type Grid = std::collections::HashMap<IVec2, Vec<Block>>;
+fn contact_grid(blocks: &[Block]) -> Grid {
+    let mut grid = Grid::new();
+    for b in blocks {
+        let lo = (b.min - 0.48).floor().as_ivec2();
+        let hi = (b.max + 0.48).floor().as_ivec2();
+        for x in lo.x..=hi.x {
+            for z in lo.y..=hi.y {
+                grid.entry(ivec2(x, z)).or_default().push(*b);
+            }
+        }
+    }
+    grid
+}
+fn contact(grid: &Grid, p: Vec3) -> u8 {
+    if p.y > 0.48 || p.y < -0.04 {
+        return 255;
+    }
+    let q = p.xz();
+    let Some(cell) = grid.get(&q.floor().as_ivec2()) else {
+        return 255;
+    };
+    let d = cell
+        .iter()
+        .map(|b| q.distance_squared(q.clamp(b.min, b.max)))
+        .fold(0.48 * 0.48, f32::min);
+    (255. - 92. * (1. - d.sqrt() / 0.48) * (1. - p.y.abs() / 0.48)) as u8
+}
 struct Label {
     pos: Vec3,
     width: f32,
@@ -164,6 +194,7 @@ impl Builder {
         }
     }
     pub fn finish(mut self, ambient: f32) -> Vec<Mesh> {
+        let grid = contact_grid(&self.blocks);
         for m in &mut self.meshes {
             for v in &mut m.vertices {
                 let mut light = vec3(0.96, 0.96, 1.16) * ambient;
@@ -173,6 +204,7 @@ impl Builder {
                         light += power * (1. - d.sqrt() / r).powi(2);
                     }
                 }
+                v.color[3] = contact(&grid, v.position);
                 v.normal.x = light.x;
                 v.normal.y = light.y;
                 v.normal.z = light.z;
@@ -257,18 +289,22 @@ pub fn material() -> Material {
       uniform mat4 Model, Projection;
       varying mediump vec3 pos, base;
       varying mediump vec2 uv;
-      varying mediump vec4 baked;
+      varying mediump vec4 baked; varying mediump float ao;
       void main(){
         vec4 world=Model*vec4(position,1.0);
-        pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
+        ao=color0.a/255.;pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
         gl_Position=Projection*world;
       }"#,
             fragment: r#"#version 100
+#ifdef GL_OES_standard_derivatives
+#extension GL_OES_standard_derivatives : enable
+#endif
       precision highp float;
-      varying vec3 pos,base;
-      varying vec2 uv;
-      varying vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow;
+      varying mediump float ao;
+      varying mediump vec3 pos,base;
+      varying mediump vec2 uv;
+      varying mediump vec4 baked;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
       uniform sampler2D Texture;
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
@@ -306,10 +342,42 @@ pub fn material() -> Material {
             light+=vec3(.17,.22,.26)*Night.z*(1.-smoothstep(1.,14.,abs(pos.z+25.5)));
             if(screen>.5 && baked.w>.5) light=vec3(.11,.14,.18)*(.50+.50*Night.y);
         }
+        float extra=step(.5,Detail.x)*(1.-baked.w);
+        float spec=0.;
+        float relief=1.;
+        vec3 V=-ray/d;
+#ifdef GL_OES_standard_derivatives
+        vec3 n=cross(dFdx(pos),dFdy(pos));
+        n*=inversesqrt(max(dot(n,n),1.e-14));
+        if(dot(n,V)<0.) n=-n;
+        if(extra>.5){
+            // Project coordinates onto the dominant plane in world metres.
+            vec2 q=abs(n.y)>.6?pos.xz:(abs(n.x)>.6?pos.zy:pos.xy);
+            float wood=step(base.b*1.35,base.r)*step(base.r*.34,base.g);
+            float velvet=step(base.g*2.3,base.r);
+            float metal=step(base.r*.94,base.g);
+            float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
+            float pit=hash(floor(pos*51.))-.5;
+            float bump=mix(pit,grain*.45,wood)*(1.-smoothstep(2.,7.,d));
+            vec3 axis=abs(n.y)>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);
+            n=normalize(n+axis*bump*.12);
+            float diffuse=max(dot(n,V),0.);
+            vec3 H=normalize(V+normalize(V+vec3(.07,-.05,0.)/d));
+            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.044,.19,metal)*(1.-velvet);
+            spec+=.028*velvet*pow(1.-diffuse,3.);
+            relief=1.+bump*.13;
+            lamp*=.42+.58*diffuse;
+        }
+#endif
+        light*=mix(1.,ao,extra);
         light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
         vec3 paint=base*texture2D(Texture,uv).rgb;
         float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
-        vec3 result=paint*light*(1.+grain);
+        vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
+        if(Detail.y>.5){
+            float beam=smoothstep(.974,.999,cosine)*Beam.w;
+            result+=vec3(.031,.033,.037)*beam*(1.-exp(-.24*d));
+        }
         float fog=1.-exp(-Air.w*d*d);
         gl_FragColor=vec4(mix(result,Air.rgb,fog)+.006,1.);
       }"#,
@@ -320,7 +388,7 @@ pub fn material() -> Material {
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
-            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow"]
+            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
             ..Default::default()
@@ -351,19 +419,64 @@ pub fn film() -> Material {
         void main(){uv=texcoord;gl_Position=Projection*Model*vec4(position,1.0);}"#,
         fragment:r#"#version 100
         precision highp float;
-        varying vec2 uv;
+        varying mediump vec2 uv;
         uniform sampler2D Texture;
-        uniform vec4 Scene;
+        uniform vec4 Scene; uniform sampler2D Glow;
         void main(){
             vec3 col=texture2D(Texture,uv).rgb;
             vec2 v=uv-.5;
             float vignette=1.-smoothstep(.05,.47,dot(v,v))*.55;
             float mask=1.-smoothstep(.04,.67,uv.x);
             float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+floor(Scene.x*12.),vec2(.06711056,.00583715))))-.5;
+            if(Scene.w>.5)col+=texture2D(Glow,uv).rgb*.145;
             col*=vignette;
             col=pow(max(col,vec3(0.)),vec3(1.0+(.48-Scene.z)*.52));
             col=mix(col,vec3(.035,.014,.019),Scene.y*(.19+.67*mask));
             col+=grain*.021;
             gl_FragColor=vec4(col,1.);
-        }"#},MaterialParams{uniforms:vec![UniformDesc::new("Scene",UniformType::Float4)],..Default::default()}).unwrap()
+        }"#},MaterialParams{textures:vec!["Glow".into()],uniforms:vec![UniformDesc::new("Scene",UniformType::Float4)],..Default::default()}).unwrap()
+}
+
+#[test]
+#[ignore = "local CPU benchmark, no label textures"]
+fn time_static_lighting() {
+    for make in [crate::hall::build, crate::backrooms::build] {
+        let mut times = Vec::new();
+        for _ in 0..7 {
+            let mut b = Builder::default();
+            make(&mut b);
+            b.labels.clear();
+            let t = std::time::Instant::now();
+            let meshes = std::hint::black_box(b.finish(0.31));
+            times.push(t.elapsed().as_micros());
+            drop(meshes);
+        }
+        times.sort();
+        println!("median {} us", times[3]);
+    }
+}
+
+pub fn bloom() -> Material {
+    load_material(ShaderSource::Glsl{
+ vertex:r#"#version 100
+ attribute vec3 position;
+ attribute vec2 texcoord;
+ uniform mat4 Model,Projection;
+ varying mediump vec2 uv;
+ void main(){uv=texcoord; gl_Position=Projection*Model*vec4(position,1.);}"#,
+ fragment:r#"#version 100
+ precision highp float;
+ varying mediump vec2 uv;
+ uniform sampler2D Texture;
+ uniform vec4 StepUV;
+ vec3 bright(vec2 p){vec3 c=texture2D(Texture,p).rgb;return c*smoothstep(.54,.96,dot(c,vec3(.3,.55,.15)));}
+ void main(){
+ vec3 c=vec3(0.);
+ for(int i=-2;i<=2;i++){
+ for(int j=-2;j<=2;j++){
+ vec2 o=vec2(float(i),float(j));
+ c+=bright(uv+o*StepUV.xy)*(3.-abs(o.x))*(3.-abs(o.y));
+ }}
+ gl_FragColor=vec4(c/81.,1.);
+ }"#},MaterialParams{uniforms:vec![UniformDesc::new("StepUV",UniformType::Float4)],..Default::default()}).unwrap()
 }

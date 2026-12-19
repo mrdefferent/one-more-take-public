@@ -76,6 +76,8 @@ pub struct View {
     alice: Alice,
     mat: Material,
     film: Material,
+    blur: Material,
+    glow: RenderTarget,
     pub blocks: Vec<Block>,
     target: RenderTarget,
 }
@@ -93,6 +95,7 @@ pub struct Frame {
     pub exposure: Exposure,
     pub brightness: f32,
     pub reduced: bool,
+    pub detail: bool,
 }
 fn parts(meshes: &[Mesh]) {
     for m in meshes {
@@ -115,7 +118,7 @@ impl View {
         let mut room = |make: fn(&mut Builder), ambient| {
             let mut b = Builder::default();
             make(&mut b);
-            blocks.append(&mut b.blocks);
+            blocks.extend_from_slice(&b.blocks);
             b.finish(ambient)
         };
         let foyer = room(foyer::build, 0.40);
@@ -155,6 +158,8 @@ impl View {
             alice: Alice::new(),
             mat: scene::material(),
             film: scene::film(),
+            blur: scene::bloom(),
+            glow: render_target(240, 135),
             blocks,
             target,
         }
@@ -264,6 +269,16 @@ impl View {
                 vec4(0.088, 0.055, 0.064, 0.00072)
             },
         );
+        let detail = f.detail && dark;
+        self.mat.set_uniform(
+            "Detail",
+            vec4(
+                detail as u8 as f32,
+                (detail && !f.reduced) as u8 as f32,
+                0.,
+                0.,
+            ),
+        );
         gl_use_material(&self.mat);
         if wing {
             parts(&self.wing)
@@ -346,7 +361,27 @@ impl View {
         } else {
             self.usher = usher::Motion::default();
         }
-        if !wing && eye.z < -4.9 {
+        if detail && !f.reduced && wing && r.lamp {
+            for i in 0..60 {
+                let a = i as f32 * 2.41;
+                let p = eye.floor()
+                    + vec3(
+                        3. * a.sin(),
+                        (a * 0.43 + t * 0.06) % 3. - 1.,
+                        3. * (a * 3.11).cos(),
+                    );
+                let v = p - eye;
+                if v.length_squared() > 0.24 && dir.dot(v.normalize_or_zero()) > 0.95 {
+                    draw_cube(
+                        p,
+                        vec3(0.006, 0.006, 0.006),
+                        None,
+                        Color::new(0.76, 0.84, 0.88, 0.33),
+                    );
+                }
+            }
+        }
+        if detail && !f.reduced && !wing && eye.z < -4.9 {
             for i in 0..92 {
                 let a = i as f32 * 2.339;
                 let p = vec3(
@@ -362,7 +397,29 @@ impl View {
                 )
             }
         }
+        if detail {
+            let size = vec2(self.glow.texture.width(), self.glow.texture.height());
+            let mut cam = Camera2D::from_display_rect(Rect::new(0., 0., size.x, size.y));
+            cam.render_target = Some(self.glow.clone());
+            set_camera(&cam);
+            self.blur
+                .set_uniform("StepUV", vec4(1. / size.x, 1. / size.y, 0., 0.));
+            gl_use_material(&self.blur);
+            draw_texture_ex(
+                &self.target.texture,
+                0.,
+                0.,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(size),
+                    flip_y: true,
+                    ..Default::default()
+                },
+            );
+            gl_use_default_material();
+        }
         set_default_camera();
+        self.film.set_texture("Glow", self.glow.texture.clone());
         clear_background(BLACK);
         self.film.set_uniform(
             "Scene",
@@ -370,7 +427,7 @@ impl View {
                 if f.reduced { 0. } else { t },
                 f.title as u8 as f32,
                 f.brightness,
-                0.,
+                detail as u8 as f32,
             ),
         );
         gl_use_material(&self.film);

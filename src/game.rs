@@ -249,6 +249,7 @@ impl Game {
             exposure: self.exposure,
             danger: *self.world.resource::<Threat>(),
             reduced: self.prefs.reduced,
+            detail: !self.prefs.simple_light,
             brightness: self.prefs.brightness.clamp(0., 1.),
         }
     }
