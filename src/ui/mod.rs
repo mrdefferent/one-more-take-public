@@ -32,10 +32,10 @@ pub struct Ui {
 }
 impl Ui {
     pub fn new() -> Self {
-        let font = load_ttf_font_from_bytes(include_bytes!("../assets/oswald.ttf")).unwrap();
-        let body = load_ttf_font_from_bytes(include_bytes!("../assets/text.ttf")).unwrap();
+        let font = load_ttf_font_from_bytes(include_bytes!("../../assets/oswald.ttf")).unwrap();
+        let body = load_ttf_font_from_bytes(include_bytes!("../../assets/text.ttf")).unwrap();
         let photo = Texture2D::from_file_with_format(
-            include_bytes!("../assets/after-hours.png"),
+            include_bytes!("../../assets/after-hours.png"),
             Some(ImageFormat::Png),
         );
         photo.set_filter(FilterMode::Linear);
@@ -210,3 +210,11 @@ impl Ui {
         self.rect(639. + 228. * *v, y + 5., 8., 21., CREAM, 1.)
     }
 }
+mod dead;
+mod hud;
+mod journal;
+mod menus;
+mod puzzle;
+mod settings;
+mod title;
+use crate::{game::Game, story::*};

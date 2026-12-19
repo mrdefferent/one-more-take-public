@@ -6,7 +6,6 @@ mod foyer;
 mod game;
 mod hall;
 mod hunt;
-mod menus;
 mod negative;
 mod perf;
 mod puzzles;

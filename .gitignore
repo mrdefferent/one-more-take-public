@@ -1,2 +1,13 @@
-/target/
+target/
+builds/
+perf.log
 *.zip
+*.exe
+preferences.json
+auto.json
+one.json
+two.json
+three.json
+.DS_Store
+.idea/
+.vscode/
