@@ -7,7 +7,7 @@ fn shared_wall_coordinates_do_not_depend_on_panel_size() {
     b.mat(Mat::Wood).box3(1.25, 1.5, 0., 0.5, 1., 1., 0xffffff);
     let meshes = b.finish(1.);
     let mut hits = 0;
-    for face in meshes[0].vertices.chunks_exact(4) {
+    for face in meshes[0].vertices.as_chunks::<4>().0 {
         if !face.iter().all(|v| v.position.z == 0.5) {
             continue;
         }

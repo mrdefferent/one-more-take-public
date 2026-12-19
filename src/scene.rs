@@ -302,7 +302,7 @@ impl Label {
         let mut pixels = vec![0; w * h * 4];
         let bg = rgb(self.bg);
         let fg = rgb(self.fg);
-        for p in pixels.chunks_exact_mut(4) {
+        for p in pixels.as_chunks_mut::<4>().0 {
             p.copy_from_slice(&Into::<[u8; 4]>::into(rgba(bg)))
         }
         let lines = self.text.lines().count().max(1);
