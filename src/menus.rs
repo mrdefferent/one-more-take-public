@@ -214,8 +214,11 @@ impl Game {
                     556.,
                     474.,
                     42.,
-                    ["Качество   /   Низкое", "Качество   /   Среднее", "Качество   /   Высокое"]
-                        [self.prefs.quality.min(2) as usize],
+                    [
+                        "Качество   /   Низкое",
+                        "Качество   /   Среднее",
+                        "Качество   /   Высокое",
+                    ][self.prefs.quality.min(2) as usize],
                 ) {
                     self.prefs.quality = (self.prefs.quality + 1) % 3
                 }
@@ -433,15 +436,35 @@ impl Game {
                     let tip_x = palm - side * (150. + 50. * e);
                     let (a, b) = (to(palm, y), to(tip_x, y + curl));
                     draw_line(a.x, a.y, b.x, b.y, 50. * u.scale, tint(0x1d1210, 1.));
-                    draw_line(a.x, a.y - 14. * u.scale, b.x, b.y - 14. * u.scale, 9. * u.scale, tint(0x6e5242, 0.9));
+                    draw_line(
+                        a.x,
+                        a.y - 14. * u.scale,
+                        b.x,
+                        b.y - 14. * u.scale,
+                        9. * u.scale,
+                        tint(0x6e5242, 0.9),
+                    );
                 }
                 let (a, b) = (to(wall, 230.), to(palm, 230.));
-                draw_line(a.x, a.y, b.x, b.y + 255. * u.scale, 120. * u.scale, tint(0x1d1210, 1.));
+                draw_line(
+                    a.x,
+                    a.y,
+                    b.x,
+                    b.y + 255. * u.scale,
+                    120. * u.scale,
+                    tint(0x1d1210, 1.),
+                );
             }
         }
         let a = g.dark();
         if a > 0. {
-            draw_rectangle(0., 0., screen_width(), screen_height(), Color::new(0., 0., 0., a))
+            draw_rectangle(
+                0.,
+                0.,
+                screen_width(),
+                screen_height(),
+                Color::new(0., 0., 0., a),
+            )
         }
     }
     fn hud(&self, u: &Ui) {

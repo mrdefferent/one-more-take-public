@@ -23,6 +23,47 @@ impl Block {
         a.min(b).max_element().max(0.) <= a.max(b).min_element().min(1.)
     }
 }
+// The collision boxes cover whole rows. Use individual furniture volumes for shading.
+#[derive(Clone, Copy)]
+struct Solid {
+    lo: Vec3,
+    hi: Vec3,
+}
+type Grid = std::collections::HashMap<IVec3, Vec<Solid>>;
+fn contact_grid(boxes: &[Solid]) -> Grid {
+    let mut grid = Grid::new();
+    for b in boxes {
+        let lo = (b.lo - 0.29).floor().as_ivec3();
+        let hi = (b.hi + 0.29).floor().as_ivec3();
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    grid.entry(ivec3(x, y, z)).or_default().push(*b);
+                }
+            }
+        }
+    }
+    grid
+}
+fn contact(grid: &Grid, p: Vec3) -> u8 {
+    let Some(cell) = grid.get(&p.floor().as_ivec3()) else {
+        return 255;
+    };
+    let mut d = 0.29_f32;
+    let mut surfaces = 0;
+    for b in cell {
+        let dist = p.distance_squared(p.clamp(b.lo, b.hi));
+        if dist < 0.000001 {
+            surfaces += 1;
+            if surfaces > 1 {
+                return 183;
+            }
+        } else if dist < d * d {
+            d = dist.sqrt()
+        }
+    }
+    (255. - 72. * (1. - d / 0.29)) as u8
+}
 struct Label {
     pos: Vec3,
     width: f32,
@@ -35,6 +76,7 @@ struct Label {
 #[derive(Default)]
 pub struct Builder {
     pub blocks: Vec<Block>,
+    solids: Vec<Solid>,
     meshes: Vec<Mesh>,
     lights: Vec<(Vec3, f32, Vec3)>,
     labels: Vec<Label>,
@@ -130,6 +172,13 @@ impl Builder {
     }
     pub fn box3(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, c: u32) {
         let p = vec3(x, y, z);
+        if !self.emissive && w * h * d > 0.036 && (x > 20. || z < -5.) {
+            let ext = vec3(w, h, d) * 0.5;
+            self.solids.push(Solid {
+                lo: p - ext,
+                hi: p + ext,
+            });
+        }
         let (u, v, s) = (Vec3::X * w, Vec3::Y * h, Vec3::Z * d);
         for side in [-0.5, 0.5] {
             self.panel(p + u * side, s, v, c, if side > 0. { 0.81 } else { 0.72 });
@@ -164,6 +213,7 @@ impl Builder {
         }
     }
     pub fn finish(mut self, ambient: f32) -> Vec<Mesh> {
+        let grid = contact_grid(&self.solids);
         for m in &mut self.meshes {
             for v in &mut m.vertices {
                 let mut light = vec3(0.96, 0.96, 1.16) * ambient;
@@ -172,6 +222,9 @@ impl Builder {
                     if d < r * r {
                         light += power * (1. - d.sqrt() / r).powi(2);
                     }
+                }
+                if !grid.is_empty() {
+                    v.color[3] = contact(&grid, v.position);
                 }
                 v.normal.x = light.x;
                 v.normal.y = light.y;
@@ -255,20 +308,24 @@ pub fn material() -> Material {
       attribute vec4 color0;
       attribute vec4 normal;
       uniform mat4 Model, Projection;
-      varying mediump vec3 pos, base;
+      varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
-      varying mediump vec4 baked;
+      varying mediump vec4 baked; varying mediump float ao;
       void main(){
         vec4 world=Model*vec4(position,1.0);
-        pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
+        ao=color0.a/255.;pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
         gl_Position=Projection*world;
       }"#,
             fragment: r#"#version 100
+#ifdef GL_OES_standard_derivatives
+#extension GL_OES_standard_derivatives : enable
+#endif
       precision highp float;
-      varying vec3 pos,base;
-      varying vec2 uv;
-      varying vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow;
+      varying mediump float ao;
+      varying highp vec3 pos; varying mediump vec3 base;
+      varying mediump vec2 uv;
+      varying mediump vec4 baked;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
       uniform sampler2D Texture;
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
@@ -306,10 +363,56 @@ pub fn material() -> Material {
             light+=vec3(.17,.22,.26)*Night.z*(1.-smoothstep(1.,14.,abs(pos.z+25.5)));
             if(screen>.5 && baked.w>.5) light=vec3(.11,.14,.18)*(.50+.50*Night.y);
         }
+        float extra=step(.5,Detail.x)*(1.-baked.w);
+        float spec=0.;
+        float relief=1.;
+        vec3 V=-ray/d;
+#ifdef GL_OES_standard_derivatives
+        vec3 n=cross(dFdx(pos),dFdy(pos));
+        n*=inversesqrt(max(dot(n,n),1.e-14));
+        if(dot(n,V)<0.) n=-n;
+        if(extra>.5){
+            // Project coordinates onto the dominant plane in world metres.
+            vec2 q=abs(n.y)>.6?pos.xz:(abs(n.x)>.6?pos.zy:pos.xy);
+            float wood=step(base.b*1.35,base.r)*step(base.r*.34,base.g);
+            float velvet=step(base.g*2.3,base.r);
+            float metal=step(base.r*.94,base.g)*step(base.r,.62);
+            float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
+            float pit=hash(floor(pos*51.))-.5;
+            float bump=mix(pit,grain*.45,wood)*(1.-smoothstep(2.,7.,d));
+            vec3 axis=abs(n.y)>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);
+            n=normalize(n+axis*bump*.065);
+            float diffuse=max(dot(n,V),0.);
+            vec3 H=normalize(V+normalize(V+vec3(.07,-.05,0.)/d));
+            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.018,.085,metal)*(1.-velvet);
+            spec+=.028*velvet*pow(1.-diffuse,3.);
+            relief=1.+bump*.075;
+            lamp*=.42+.58*diffuse;
+        }
+#endif
+        light*=mix(1.,ao,extra);
         light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
         vec3 paint=base*texture2D(Texture,uv).rgb;
         float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
-        vec3 result=paint*light*(1.+grain);
+        vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
+        if(Detail.y>.5){
+            float beam=smoothstep(.974,.999,cosine)*Beam.w;
+            result+=vec3(.031,.033,.037)*beam*(1.-exp(-.24*d));
+            // Integrate projector haze only as far as the visible surface.
+            if(Detail.z>.5){
+                float fade=0.;
+                vec3 source=vec3(.9,1.56,-7.75);
+                vec3 axis=normalize(vec3(3.75,2.7,-25.5)-source);
+                for(int j=0;j<8;j++){
+                    vec3 p=Eye.xyz+ray*((float(j)+.5)*.125)-source;
+                    float along=dot(p,axis);
+                    float radius=max(.01,.06+.21*along);
+                    float radial=length(p-axis*along);
+                    fade+=(1.-smoothstep(radius*.4,radius,radial))*step(.15,along)*step(along,18.)/(1.+along*along*.018);
+                }
+                result+=vec3(.007,.008,.009)*fade*d*.125;
+            }
+        }
         float fog=1.-exp(-Air.w*d*d);
         gl_FragColor=vec4(mix(result,Air.rgb,fog)+.006,1.);
       }"#,
@@ -320,7 +423,7 @@ pub fn material() -> Material {
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
-            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow"]
+            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
             ..Default::default()
@@ -340,9 +443,7 @@ pub fn visible(blocks: &[Block], eye: Vec3, target: Vec3) -> bool {
     !blocks.iter().any(|s| !s.hit(b, 0.18) && s.cuts(a, end))
 }
 
-// One screen pass: optical fall-off, grain and, when switched on, a late-90s 35 mm print look.
-// Scene = (time, title wash, brightness, film mode 0 off / 1 on / 2 split compare)
-// Look  = (warmth -1 cold .. +1 warm, texel x, texel y, motion 0/1)
+// One screen pass for optical fall-off and low-contrast film grain.
 pub fn film() -> Material {
     load_material(ShaderSource::Glsl{
         vertex:r#"#version 100
@@ -353,9 +454,9 @@ pub fn film() -> Material {
         void main(){uv=texcoord;gl_Position=Projection*Model*vec4(position,1.0);}"#,
         fragment:r#"#version 100
         precision highp float;
-        varying vec2 uv;
+        varying mediump vec2 uv;
         uniform sampler2D Texture;
-        uniform vec4 Scene;
+        uniform sampler2D Glow; uniform vec4 Scene;
         uniform vec4 Look;
         uniform vec4 Fx;
         float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
@@ -373,17 +474,8 @@ pub fn film() -> Material {
             vec3 col=vec3(texture2D(Texture,puv+ca).r,texture2D(Texture,puv).g,texture2D(Texture,puv-ca).b);
             vec3 glow=vec3(0.),mist=col;
             if(Fx.x>.5){
-                mist=vec3(0.);
-                for(int i=0;i<8;i++){
-                    float a=float(i)*.785398+.3927;
-                    vec2 d=vec2(cos(a),sin(a))*px;
-                    vec3 s1=texture2D(Texture,puv+d*3.).rgb;
-                    vec3 s2=texture2D(Texture,puv+d*9.).rgb;
-                    glow+=max(s1-.46,0.)*.55+max(s2-.38,0.)*.45;
-                    mist+=s1+s2;
-                }
-                glow*=.125;
-                mist*=.0625;
+                glow=texture2D(Glow,puv).rgb;
+                mist=col+glow*.23;
             }
             float lum=dot(col,vec3(.299,.587,.114));
             float w=clamp(Look.x,-1.,1.);
@@ -392,7 +484,7 @@ pub fn film() -> Material {
             col*=mix(vec3(1.),tint,abs(w)*.8*on);
             col=mix(col,col*col*(3.-2.*col),.4*on);
             col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,1.+.10*on);
-            col+=on*glow*vec3(1.,.62,.42)*1.1;
+            col+=on*glow*vec3(1.,.72,.52)*.26;
             col+=on*vec3(.010,.006,.012)*(1.-lum);
             vec2 v=uv-.5;
             float vignette=1.-smoothstep(.05,.47,dot(v,v))*mix(.55,.68,on);
@@ -409,5 +501,47 @@ pub fn film() -> Material {
             col+=grain;
             col=mix(col,vec3(.92),step(abs(uv.x-.5),px.x*.8)*step(1.5,mode));
             gl_FragColor=vec4(col,1.);
-        }"#},MaterialParams{uniforms:vec![UniformDesc::new("Scene",UniformType::Float4),UniformDesc::new("Look",UniformType::Float4),UniformDesc::new("Fx",UniformType::Float4)],..Default::default()}).unwrap()
+        }"#},MaterialParams{textures:vec!["Glow".into()],uniforms:vec![UniformDesc::new("Scene",UniformType::Float4),UniformDesc::new("Look",UniformType::Float4),UniformDesc::new("Fx",UniformType::Float4)],..Default::default()}).unwrap()
+}
+#[test]
+#[ignore = "local CPU benchmark, no label textures"]
+fn time_static_lighting() {
+    for make in [crate::hall::build, crate::backrooms::build] {
+        let mut times = Vec::new();
+        for _ in 0..7 {
+            let mut b = Builder::default();
+            make(&mut b);
+            b.labels.clear();
+            let t = std::time::Instant::now();
+            let meshes = std::hint::black_box(b.finish(0.31));
+            times.push(t.elapsed().as_micros());
+            drop(meshes);
+        }
+        times.sort();
+        println!("median {} us", times[3]);
+    }
+}
+pub fn bloom() -> Material {
+    load_material(ShaderSource::Glsl{
+ vertex:r#"#version 100
+ attribute vec3 position;
+ attribute vec2 texcoord;
+ uniform mat4 Model,Projection;
+ varying mediump vec2 uv;
+ void main(){uv=texcoord; gl_Position=Projection*Model*vec4(position,1.);}"#,
+ fragment:r#"#version 100
+ precision highp float;
+ varying mediump vec2 uv;
+ uniform sampler2D Texture;
+ uniform vec4 StepUV;
+ vec3 bright(vec2 p){vec3 c=texture2D(Texture,p).rgb;return c*smoothstep(.54,.96,dot(c,vec3(.3,.55,.15)));}
+ void main(){
+ vec3 c=vec3(0.);
+ for(int i=-2;i<=2;i++){
+ for(int j=-2;j<=2;j++){
+ vec2 o=vec2(float(i),float(j));
+ c+=bright(uv+o*StepUV.xy)*(3.-abs(o.x))*(3.-abs(o.y));
+ }}
+ gl_FragColor=vec4(c/81.,1.);
+ }"#},MaterialParams{uniforms:vec![UniformDesc::new("StepUV",UniformType::Float4)],..Default::default()}).unwrap()
 }

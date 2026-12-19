@@ -76,6 +76,9 @@ pub struct View {
     alice: Alice,
     mat: Material,
     film: Material,
+    blur: Material,
+    glow: RenderTarget,
+    last_view: Option<(Vec3, Vec3, bool, bool)>,
     grade: f32,
     smooth: bool,
     quality: u8,
@@ -93,6 +96,7 @@ pub struct Frame {
     pub film: u8,
     /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
     pub quality: u8,
+    pub puzzle: bool,
     pub time: f32,
     pub open: f32,
     pub scare: f32,
@@ -154,6 +158,9 @@ impl View {
             alice: Alice::new(),
             mat: scene::material(),
             film: scene::film(),
+            blur: scene::bloom(),
+            glow: render_target(480, 270),
+            last_view: None,
             grade: 0.5,
             smooth: false,
             quality: 1,
@@ -177,11 +184,6 @@ impl View {
         target
     }
     pub fn render(&mut self, r: &Run, f: Frame) {
-        if f.quality != self.quality {
-            self.quality = f.quality;
-            self.target = Self::make_target(f.quality);
-            self.smooth = false
-        }
         let t = f.time;
         let (eye, dir) = if f.title {
             let eye = vec3(
@@ -194,18 +196,30 @@ impl View {
             (f.eye, f.dir)
         };
         let aspect = screen_width() / screen_height();
-        let w = (540. * aspect).round().clamp(320., 1920.) as u32;
-        if self.target.texture.width() as u32 != w {
+        let (_, h) = Self::SIZES[f.quality as usize];
+        let w = (h as f32 * aspect).round().clamp(320., 2560.) as u32;
+        if self.quality != f.quality || self.target.texture.width() as u32 != w {
+            self.quality = f.quality;
             self.target = render_target_ex(
                 w,
-                540,
+                h,
                 RenderTargetParams {
                     depth: true,
                     sample_count: 1,
                 },
             );
-            self.target.texture.set_filter(FilterMode::Nearest)
+            self.target.texture.set_filter(FilterMode::Nearest);
+            self.glow = render_target(w / 2, h / 2);
+            self.smooth = false;
+            self.last_view = None;
         }
+        let key = (eye, dir, r.lamp, f.reduced);
+        if f.puzzle && self.last_view == Some(key) {
+            self.present(r, f);
+            return;
+        }
+        self.last_view = (!f.title).then_some(key);
+        let detail = f.quality > 0 && (eye.x > 20. || eye.z < -5.);
         let cam = Camera3D {
             position: eye,
             target: eye + dir,
@@ -285,6 +299,15 @@ impl View {
             } else {
                 vec4(0.088, 0.055, 0.064, 0.00072)
             },
+        );
+        self.mat.set_uniform(
+            "Detail",
+            vec4(
+                detail as u8 as f32,
+                detail as u8 as f32,
+                playing as u8 as f32,
+                0.,
+            ),
         );
         gl_use_material(&self.mat);
         if wing {
@@ -368,8 +391,28 @@ impl View {
         } else {
             self.usher = usher::Motion::default();
         }
-        if !wing && eye.z < -4.9 {
-            for i in 0..[32, 92, 92][self.quality as usize] {
+        if detail && !f.reduced && r.lamp {
+            for i in 0..60 {
+                let a = i as f32 * 2.41;
+                let p = eye.floor()
+                    + vec3(
+                        3. * a.sin(),
+                        (a * 0.43 + t * 0.06) % 3. - 1.,
+                        3. * (a * 3.11).cos(),
+                    );
+                let v = p - eye;
+                if v.length_squared() > 0.24 && dir.dot(v.normalize_or_zero()) > 0.95 {
+                    draw_cube(
+                        p,
+                        vec3(0.006, 0.006, 0.006),
+                        None,
+                        Color::new(0.76, 0.84, 0.88, 0.33),
+                    );
+                }
+            }
+        }
+        if detail && !f.reduced && !wing && playing {
+            for i in 0..if f.quality == 2 { 92 } else { 48 } {
                 let a = i as f32 * 2.339;
                 let p = vec3(
                     3.7 + 5.6 * (a * 7.92).sin() + 0.27 * (t * 0.21 + a).cos(),
@@ -384,6 +427,32 @@ impl View {
                 )
             }
         }
+        if f.quality > 0 {
+            let size = vec2(self.glow.texture.width(), self.glow.texture.height());
+            let mut cam = Camera2D::from_display_rect(Rect::new(0., 0., size.x, size.y));
+            cam.render_target = Some(self.glow.clone());
+            set_camera(&cam);
+            self.blur
+                .set_uniform("StepUV", vec4(1. / size.x, 1. / size.y, 0., 0.));
+            gl_use_material(&self.blur);
+            draw_texture_ex(
+                &self.target.texture,
+                0.,
+                0.,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(size),
+                    flip_y: true,
+                    ..Default::default()
+                },
+            );
+            gl_use_default_material();
+        }
+        self.present(r, f);
+    }
+    fn present(&mut self, r: &Run, f: Frame) {
+        let t = f.time;
+        self.film.set_texture("Glow", self.glow.texture.clone());
         set_default_camera();
         clear_background(BLACK);
         // Warm where it is safe, cold where something hunts you. Eased so zone changes fade.
@@ -421,12 +490,12 @@ impl View {
             "Look",
             vec4(
                 self.grade,
-                1. / Self::SIZES[self.quality as usize].0 as f32,
-                1. / Self::SIZES[self.quality as usize].1 as f32,
+                1. / self.target.texture.width(),
+                1. / self.target.texture.height(),
                 if f.reduced { 0. } else { 1. },
             ),
         );
-        // Glow and haze cost 16 extra texture reads per pixel; the low preset skips them.
+        // Glow is prefiltered at half resolution.
         self.film
             .set_uniform("Fx", vec4((self.quality > 0) as u8 as f32, 0., 0., 0.));
         gl_use_material(&self.film);

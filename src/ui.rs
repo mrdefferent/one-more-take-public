@@ -181,7 +181,9 @@ impl Ui {
             self.rect(x, y, 4., h, GOLD, 1.)
         }
         let mut sz = (h * 0.54).min(25.);
-        sz = (sz * ((w - 12.) / self.width(label, sz).max(1.)).min(1.)).floor().max(10.);
+        sz = (sz * ((w - 12.) / self.width(label, sz).max(1.)).min(1.))
+            .floor()
+            .max(10.);
         self.center(
             x + w * 0.5,
             y + (h - sz) * 0.46,

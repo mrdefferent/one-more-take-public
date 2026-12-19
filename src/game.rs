@@ -298,6 +298,7 @@ impl Game {
             peek: self.nook.is_some(),
             film: self.look,
             quality: self.prefs.quality.min(2),
+            puzzle: matches!(self.page, Page::Puzzle(_)),
             open: self.open,
             scare: self.scare,
             exposure: self.exposure,
