@@ -497,7 +497,7 @@ impl Game {
         let delta = old.distance(self.run.pos());
         self.exposure.stride += delta * 4.4;
         let prev = self.step;
-        self.step += delta * 4.2;
+        self.step += delta * if sprint { 2.85 } else { 3.55 };
         if (self.step / std::f32::consts::PI).floor() > (prev / std::f32::consts::PI).floor()
             && !crouch
         {
@@ -752,7 +752,11 @@ impl Grab {
         let mut eye = self.eye;
         if !reduced {
             let k = 0.004 + 0.02 * self.lunge();
-            eye += vec3((self.t * 61.).sin(), (self.t * 53.).cos(), (self.t * 47.).sin()) * k;
+            eye += vec3(
+                (self.t * 61.).sin(),
+                (self.t * 53.).cos(),
+                (self.t * 47.).sin(),
+            ) * k;
         }
         // Once the jaw closes the grip drags the camera down.
         eye.y -= ((self.t - 1.0).max(0.) * 0.5).min(0.35);

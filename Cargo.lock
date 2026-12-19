@@ -728,6 +728,7 @@ dependencies = [
 name = "one-more-take"
 version = "0.3.3"
 dependencies = [
+ "audrey",
  "bevy_ecs",
  "fontdue",
  "macroquad",
