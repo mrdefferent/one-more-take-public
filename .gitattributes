@@ -4,3 +4,4 @@
 *.bin binary
 *.zip binary
 builds/*.zip linguist-generated
+*.wav binary

@@ -441,8 +441,8 @@ fn foley(key: &str, len: f32) -> Clip {
             c.room(0.087, 0.31);
             c.room(0.153, 0.16);
         }
-        "left" | "right" => {
-            let p = if key == "left" { -0.23 } else { 0.23 };
+        "left" | "right" | "carpet_left" | "carpet_right" => {
+            let p = if key.ends_with("left") { -0.23 } else { 0.23 };
             c.noise(0., 0.33, 190., 0.52, p);
             c.noise(0.078, 0.21, 850., 0.10, p);
             c.noise(0.024, 0.19, 94., 0.34, p);
@@ -451,7 +451,7 @@ fn foley(key: &str, len: f32) -> Clip {
             c.noise(0., 0.058, 2400., 0.19, 0.);
             c.noise(0.028, 0.07, 540., 0.24, 0.);
         }
-        "door" => {
+        "door" | "locker_open" | "locker_close" => {
             c.noise(0., 0.17, 940., 0.45, -0.15);
             c.resonate(0.03, 0.24, (190., 74.), 0.09, -0.15);
             c.layer(0.087, 0.67, 0.2, |t| {
@@ -620,6 +620,14 @@ fn syllable(actor: usize, emotion: usize, vowel: usize, variant: usize) -> Clip 
 
 // Optional assets/sfx/<key>.wav (PCM16) or .ogg (Vorbis), 44.1 kHz.
 // Each second column is the target duration in seconds. Loops: rain 6, projector_loop 3.
+const STEPS: [&str; 6] = [
+    "left",
+    "right",
+    "boot_left",
+    "boot_right",
+    "carpet_left",
+    "carpet_right",
+];
 const EFFECTS: &[(&str, f32)] = &[
     ("boot_left", 0.72),
     ("boot_right", 0.72),
@@ -627,6 +635,10 @@ const EFFECTS: &[(&str, f32)] = &[
     ("right", 0.33),
     ("click", 0.11),
     ("door", 1.06),
+    ("locker_open", 1.06),
+    ("locker_close", 1.06),
+    ("carpet_left", 0.33),
+    ("carpet_right", 0.33),
     ("paper", 0.41),
     ("knock", 1.55),
     ("heartbeat", 0.58),
@@ -680,7 +692,7 @@ pub struct Audio {
     beds: [Sound; 5],
     gains: [f32; 5],
     effects: Vec<Vec<Sound>>,
-    last_step: [usize; 4],
+    last_step: [usize; STEPS.len()],
     voices: Vec<Sound>,
     effects_gain: f32,
     voice_gain: f32,
@@ -705,13 +717,13 @@ impl Audio {
                 .load()
                 .await,
             pressure().load().await,
-            chase().load().await,
+            recorded("chase").unwrap_or_else(chase).load().await,
         ];
         let mut effects = Vec::with_capacity(EFFECTS.len());
         for &(key, len) in EFFECTS {
             let clip = recorded(key).unwrap_or_else(|| foley(key, len));
             let mut variants = Vec::new();
-            if matches!(key, "left" | "right" | "boot_left" | "boot_right") {
+            if STEPS.contains(&key) {
                 for (n, rate) in [(2, 0.953), (3, 1.047)] {
                     let source = recorded(&format!("{key}_{n}"));
                     variants.push(source.as_ref().unwrap_or(&clip).pitched(rate).load().await);
@@ -734,7 +746,7 @@ impl Audio {
             beds,
             gains: [0.; 5],
             effects,
-            last_step: [0; 4],
+            last_step: [0; STEPS.len()],
             voices,
             effects_gain: 0.,
             voice_gain: 0.,
@@ -860,12 +872,8 @@ impl Audio {
             .map_or(&[], |i| self.effects[i].as_slice())
     }
     fn effect(&mut self, key: &str) -> Option<&Sound> {
-        let index = match key {
-            "left" => 0,
-            "right" => 1,
-            "boot_left" => 2,
-            "boot_right" => 3,
-            _ => return self.sounds(key).first(),
+        let Some(index) = STEPS.iter().position(|k| *k == key) else {
+            return self.sounds(key).first();
         };
         let variant = (self.last_step[index] + 1 + usize::from(self.rng.next() > 0.)) % 3;
         self.last_step[index] = variant;
@@ -903,16 +911,17 @@ impl Audio {
             return;
         }
         let name = match key {
-            "step" => {
+            "step" | "carpet_step" => {
                 if self.step_in > 0. {
                     return;
                 }
                 self.step_in = 0.135;
                 self.left = !self.left;
-                if self.left {
-                    "left"
-                } else {
-                    "right"
+                match (key, self.left) {
+                    ("carpet_step", true) => "carpet_left",
+                    ("carpet_step", false) => "carpet_right",
+                    (_, true) => "left",
+                    (_, false) => "right",
                 }
             }
             "ticket" => "paper",
@@ -921,7 +930,7 @@ impl Audio {
             _ => key,
         };
         let volume = self.effects_gain
-            * if key == "step" {
+            * if matches!(key, "step" | "carpet_step") {
                 0.54 + 0.08 * self.rng.next()
             } else {
                 1.
@@ -1004,7 +1013,7 @@ mod tests {
 
     #[test]
     fn microphone_answer_delayed_by_a_quiet_gap() {
-        let c = foley("answer", 2.79);
+        let c = recorded("answer").unwrap_or_else(|| foley("answer", 2.79));
         let energy = |from: f32, to: f32| {
             c.0[(from * SR) as usize..(to * SR) as usize]
                 .iter()
@@ -1048,4 +1057,18 @@ fn independent_step_banks() {
         assert!(rms > 0.001 && rms < 0.2);
     }
     assert!(decode(b"bad").is_none());
+}
+
+#[test]
+fn embedded_recordings_decode_and_preserve_direction() {
+    for &(key, bytes) in BANK {
+        let clip = decode(bytes).unwrap_or_else(|| panic!("failed to decode {key}"));
+        let peak = clip.0.iter().flatten().fold(0_f32, |a, b| a.max(b.abs()));
+        assert!((0.01..1.).contains(&peak), "{key}: {peak}");
+        let energy = |i: usize| clip.0.iter().map(|f| f[i] * f[i]).sum::<f32>();
+        if key.starts_with("boot_") || key.starts_with("drag_") || key.starts_with("fold_") {
+            let side = usize::from(key.contains("right"));
+            assert!(energy(side) > 2. * energy(1 - side), "{key}");
+        }
+    }
 }

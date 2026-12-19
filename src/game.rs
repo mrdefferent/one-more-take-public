@@ -506,7 +506,11 @@ impl Game {
         if (self.step / std::f32::consts::PI).floor() > (prev / std::f32::consts::PI).floor()
             && !crouch
         {
-            self.audio.fx("step")
+            self.audio.fx(if self.run.zone() == 2 {
+                "carpet_step"
+            } else {
+                "step"
+            })
         }
         if self.door {
             self.open = (self.open + dt * 1.20).min(1.)
@@ -533,7 +537,7 @@ impl Game {
         if is_key_pressed(KeyCode::E) {
             if self.nook.is_some() {
                 self.nook = None;
-                self.audio.fx("door");
+                self.audio.fx("locker_open");
                 self.hint = 0.
             } else if let Some(Point(id, pos, _)) = self.target {
                 match id {
@@ -549,7 +553,7 @@ impl Game {
                         self.run.lamp = false;
                         self.run.yaw = nook.1;
                         self.run.pitch = 0.;
-                        self.audio.fx("door")
+                        self.audio.fx("locker_close")
                     }
                     Spot::Lure => {
                         lure = Some(pos.xz());
