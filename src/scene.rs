@@ -1,7 +1,11 @@
 //! Offline-style vertex light baking, low-resolution sign painter and scene batches.
-#![allow(clippy::too_many_arguments)]
+#![allow(clippy::too_many_arguments)] // Geometry calls keep coordinates, dimensions and pigment together.
+use crate::surfaces::{Material as Mat, Tiles};
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::miniquad::{Comparison, PipelineParams, UniformDesc, UniformType};
 use macroquad::prelude::*;
+// Below the configured 12k vertex/20k index draw-call caps.
+const MAX_VERTS: usize = 9600;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Block {
@@ -77,11 +81,12 @@ struct Label {
 pub struct Builder {
     pub blocks: Vec<Block>,
     solids: Vec<Solid>,
-    meshes: Vec<Mesh>,
+    meshes: std::collections::BTreeMap<Mat, Vec<Mesh>>,
+    next: Mat,
+    active: Mat,
     lights: Vec<(Vec3, f32, Vec3)>,
     labels: Vec<Label>,
     emissive: bool,
-    pub textured: bool,
 }
 fn rgb(c: u32) -> Vec3 {
     vec3((c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32) / 255.
@@ -146,30 +151,54 @@ impl Builder {
         self.box3(x, y, z, w, h, d, c);
         self.emissive = false
     }
-    fn quad(&mut self, p: [Vec3; 4], c: u32, shade: f32) {
-        if self.meshes.last().is_none_or(|m| m.vertices.len() >= 9600) {
-            self.meshes.push(mesh())
+    // Applies to one primitive, including all panels of a box or cylinder.
+    pub fn mat(&mut self, m: Mat) -> &mut Self {
+        self.next = m;
+        self
+    }
+    fn start(&mut self) {
+        self.active = std::mem::take(&mut self.next);
+        if self.emissive {
+            self.active = Mat::Plain;
         }
-        let m = self.meshes.last_mut().unwrap();
+    }
+    fn quad(&mut self, p: [Vec3; 4], c: u32, shade: f32) {
+        let kind = self.active;
+        let group = self.meshes.entry(kind).or_default();
+        if group.last().is_none_or(|m| m.vertices.len() >= MAX_VERTS) {
+            group.push(mesh())
+        }
+        let m = group.last_mut().unwrap();
         index_quad(m);
-        let color = rgba(rgb(c) * shade);
         let n = (p[1] - p[0]).cross(p[2] - p[0]).abs();
-        let kind = crate::surfaces::kind(c);
-        for pos in p {
-            let mut v = Vertex::new2(pos, Vec2::ZERO, color);
-            if self.textured && !self.emissive {
-                v.uv = if n.y >= n.max_element() {
-                    pos.xz()
-                } else if n.x >= n.z {
-                    pos.zy()
-                } else {
-                    pos.xy()
-                };
-                v.color[3] = kind;
+        for (i, pos) in p.into_iter().enumerate() {
+            let uv = if kind == Mat::Stain {
+                [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y][i]
+            } else {
+                kind.uv(pos, n)
+            };
+            let mut tint = rgb(c) * shade;
+            if matches!(kind, Mat::Plaster | Mat::Brick | Mat::Concrete) && n.y < n.max_element() {
+                let ceiling = if pos.x < 20. && pos.z < -5. { 7. } else { 3.6 };
+                let edge = pos.y.min(ceiling - pos.y).clamp(0., 1.);
+                tint *= 0.74 + 0.26 * edge;
+            } else if kind != Mat::Plain && n.y >= n.max_element() && shade == 1. {
+                // A thin warm dust coat on upward faces.
+                tint = tint.lerp(vec3(0.69, 0.61, 0.48), 0.035);
             }
+            let mut v = Vertex::new2(pos, uv, rgba(tint));
             v.normal.w = self.emissive as u8 as f32;
             m.vertices.push(v);
         }
+    }
+    pub fn stain(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {
+        self.mat(Mat::Stain).start();
+        let p = vec3(x - w * 0.5, y, z - d * 0.5);
+        self.quad(
+            [p, p + Vec3::X * w, p + vec3(w, 0., d), p + Vec3::Z * d],
+            0x362116,
+            0.85,
+        );
     }
     fn panel(&mut self, p: Vec3, a: Vec3, b: Vec3, c: u32, shade: f32) {
         let n = (a.length() / 1.12).ceil().max(1.) as i32;
@@ -184,6 +213,7 @@ impl Builder {
         }
     }
     pub fn box3(&mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, c: u32) {
+        self.start();
         let p = vec3(x, y, z);
         if !self.emissive && w * h * d > 0.036 && (x > 20. || z < -5.) {
             let ext = vec3(w, h, d) * 0.5;
@@ -203,6 +233,7 @@ impl Builder {
         self.rail(x, y - h * 0.5, z, x, y + h * 0.5, z, r, c)
     }
     pub fn rail(&mut self, x: f32, y: f32, z: f32, tx: f32, ty: f32, tz: f32, r: f32, c: u32) {
+        self.start();
         let a = vec3(x, y, z);
         let b = vec3(tx, ty, tz);
         let axis = (b - a).normalize_or_zero();
@@ -225,24 +256,32 @@ impl Builder {
             self.quad([b, b + s, b + e, b], c, 0.99)
         }
     }
-    pub fn finish(mut self, ambient: f32) -> Vec<Mesh> {
+    pub fn finish(self, ambient: f32) -> Vec<Mesh> {
+        self.bake(ambient, None)
+    }
+    pub fn bake(self, ambient: f32, tiles: Option<&Tiles>) -> Vec<Mesh> {
+        let mut meshes = Vec::new();
         let grid = contact_grid(&self.solids);
-        for m in &mut self.meshes {
-            for v in &mut m.vertices {
-                let mut light = vec3(0.96, 0.96, 1.16) * ambient;
-                for &(p, r, power) in &self.lights {
-                    let d = p.distance_squared(v.position);
-                    if d < r * r {
-                        light += power * (1. - d.sqrt() / r).powi(2);
+        for (kind, group) in self.meshes {
+            for mut m in group {
+                m.texture = tiles.map(|t| t.get(kind));
+                for v in &mut m.vertices {
+                    let mut light = vec3(0.96, 0.96, 1.16) * ambient;
+                    for &(p, r, power) in &self.lights {
+                        let d = p.distance_squared(v.position);
+                        if d < r * r {
+                            light += power * (1. - d.sqrt() / r).powi(2);
+                        }
                     }
+                    if kind != Mat::Plain {
+                        light *= contact(&grid, v.position) as f32 / 255.;
+                        v.color[3] = kind as u8; // 255 reserved for Plain, labels and actors.
+                    }
+                    v.normal.x = light.x;
+                    v.normal.y = light.y;
+                    v.normal.z = light.z;
                 }
-                if self.textured && v.normal.w == 0. {
-                    // Six material IDs, 32 levels of contact light. 255 marks labels and untextured geometry.
-                    v.color[3] = v.color[3] * 32 + contact(&grid, v.position) / 8;
-                }
-                v.normal.x = light.x;
-                v.normal.y = light.y;
-                v.normal.z = light.z;
+                meshes.push(m);
             }
         }
         if !self.labels.is_empty() {
@@ -251,9 +290,9 @@ impl Builder {
                 Default::default(),
             )
             .unwrap();
-            self.meshes.extend(self.labels.iter().map(|l| l.paint(&f)));
+            meshes.extend(self.labels.iter().map(|l| l.paint(&f)));
         }
-        self.meshes
+        meshes
     }
 }
 impl Label {
@@ -339,7 +378,7 @@ pub fn material() -> Material {
       varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail; uniform sampler2D Surfaces;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
       uniform sampler2D Texture;
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
@@ -377,11 +416,17 @@ pub fn material() -> Material {
             light+=vec3(.17,.22,.26)*Night.z*(1.-smoothstep(1.,14.,abs(pos.z+25.5)));
             if(screen>.5 && baked.w>.5) light=vec3(.11,.14,.18)*(.50+.50*Night.y);
         }
-        float id=floor((ao+.1)/32.);
-        float extra=step(.5,Detail.x)*(1.-baked.w)*step(id,5.);
-        vec2 tile=fract(uv*.71);
-        vec3 pattern=texture2D(Surfaces,vec2(tile.x,(min(id,5.)+.008+.984*tile.y)/6.)).rgb;
-        float surface=extra*(1.-smoothstep(5.,15.,d));
+        float id=ao;
+        float extra=step(id,10.5)*(1.-baked.w);
+        vec4 texel=texture2D(Texture,uv);
+        vec3 pattern=texel.rgb;
+        bool large=id<1.5 || abs(id-4.)<.25 || (id>6.5 && id<9.5);
+        if(Detail.x>.5 && large){
+            vec3 broad=texture2D(Texture,uv*.379+vec2(.27,.51)).rgb;
+            pattern*=mix(vec3(1.),broad*1.18,.33);
+        }
+        float strength=(pos.x<20. && pos.z> -5.)?.32:1.;
+        vec3 albedo=mix(texel.rgb,mix(vec3(1.),pattern*1.18,strength),extra);
         float spec=0.;
         float relief=1.;
         vec3 V=-ray/d;
@@ -389,12 +434,12 @@ pub fn material() -> Material {
         vec3 n=cross(dFdx(pos),dFdy(pos));
         n*=inversesqrt(max(dot(n,n),1.e-14));
         if(dot(n,V)<0.) n=-n;
-        if(extra>.5){
+        if(extra>.5 && Detail.x>.5){
             // Project coordinates onto the dominant plane in world metres.
             vec2 q=abs(n.y)>.6?pos.xz:(abs(n.x)>.6?pos.zy:pos.xy);
             float wood=1.-step(.5,abs(id-2.));
             float velvet=1.-step(.5,abs(id-3.));
-            float metal=step(4.5,id);
+            float metal=step(4.5,id)*step(id,6.5);
             float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
             float pit=hash(floor(pos*51.))-.5;
             float bump=(mix(pit,grain*.45,wood)+(pattern.g-.82)*2.)*(1.-smoothstep(2.,7.,d));
@@ -408,9 +453,9 @@ pub fn material() -> Material {
             lamp*=.42+.58*diffuse;
         }
 #endif
-        light*=mix(1.,mod(ao,32.)/31.,extra);
+
         light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
-        vec3 paint=base*texture2D(Texture,uv).rgb*mix(vec3(1.),pattern*1.17,surface);
+        vec3 paint=base*albedo;
         float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
         vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
         if(Detail.y>.5){
@@ -432,12 +477,13 @@ pub fn material() -> Material {
             }
         }
         float fog=1.-exp(-Air.w*d*d);
-        gl_FragColor=vec4(mix(result,Air.rgb,fog)+.006,1.);
+        gl_FragColor=vec4(mix(result,Air.rgb,fog)+.006,abs(id-11.)<.25?texel.a:1.);
       }"#,
         },
         MaterialParams {
-            textures:vec!["Surfaces".into()],
+            textures:vec![],
             pipeline_params: PipelineParams {
+                color_blend:Some(BlendState::new(Equation::Add,BlendFactor::Value(BlendValue::SourceAlpha),BlendFactor::OneMinusValue(BlendValue::SourceAlpha))),
                 depth_write: true,
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
@@ -572,13 +618,20 @@ fn room_batches_stay_inside_limits() {
     for build in [crate::hall::build, crate::backrooms::build] {
         let mut b = Builder::default();
         build(&mut b);
-        assert!(b.textured && !b.solids.is_empty());
+        assert!(!b.solids.is_empty());
         let mut count = 0;
-        for m in &b.meshes {
+        for m in b.meshes.values().flatten() {
             assert!(m.vertices.len() <= 9600 && m.indices.len() <= 20000);
             assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
             count += m.vertices.len();
         }
-        println!("{} static vertices, {} batches", count, b.meshes.len());
+        println!(
+            "{} static vertices, {} batches",
+            count,
+            b.meshes.values().map(Vec::len).sum::<usize>()
+        );
     }
 }
+
+#[cfg(test)]
+mod tests;

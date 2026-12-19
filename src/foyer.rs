@@ -1,7 +1,7 @@
 //! October cinema, public foyer. All measurements in metres.
 //! The hall leaves and the people are animated by the scene owner.
-#![allow(clippy::too_many_arguments)]
-use crate::scene::Builder;
+#![allow(clippy::too_many_arguments)] // Geometry calls keep coordinates, dimensions and pigment together.
+use crate::{scene::Builder, surfaces::Material as Mat};
 use std::f32::consts::PI;
 
 const WALNUT: u32 = 0x76402c;
@@ -79,7 +79,7 @@ impl Face {
     fn panel(self, b: &mut Builder, w: f32) {
         let (x, z) = self.at(0., -0.09);
         let (a, d) = self.size(w, 0.18);
-        b.wall(x, 1.8, z, a, 3.6, d, 0x7f7260);
+        b.mat(Mat::Plaster).wall(x, 1.8, z, a, 3.6, d, 0x7f7260);
         self.slab(b, 0., 0.56, 0.027, w, 1.12, 0.065, WALNUT);
         let n = (w / 0.56).round() as i32;
         for i in 0..n {
@@ -162,7 +162,8 @@ fn floors_and_lights(b: &mut Builder) {
             let x = (i as f32 - 9.5) * 0.7;
             let z = (j as f32 - 7.5) * 0.6875 + 0.5;
             let k = ((i * 17 + j * 7 + i * j * 2) % 6) as usize;
-            b.box3(x, -0.015, z, 0.69, 0.03, 0.677, marble[k]);
+            b.mat(Mat::Concrete)
+                .box3(x, -0.015, z, 0.69, 0.03, 0.677, marble[k]);
         }
     }
     // Contact shadows beneath the furniture. Keep them below both carpets.

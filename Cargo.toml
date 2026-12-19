@@ -1,6 +1,6 @@
 [package]
 name = "one-more-take"
-version = "0.3.4"
+version = "0.3.5"
 description = "Сеанс окончен — глава I «Лишний билет». Психологический хоррор для ПК."
 edition = "2021"
 publish = false

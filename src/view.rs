@@ -75,8 +75,7 @@ pub struct View {
     seat: Vec<Mesh>,
     alice: Alice,
     mat: Material,
-    // The material only retains the raw GPU identifier.
-    _surfaces: Texture2D,
+    surfaces: crate::surfaces::Tiles,
     film: Material,
     blur: Material,
     glow: RenderTarget,
@@ -125,12 +124,13 @@ fn transformed(meshes: &[Mesh], transform: Mat4) {
 }
 impl View {
     pub fn new() -> Self {
+        let surfaces = crate::surfaces::Tiles::new();
         let mut blocks = vec![];
         let mut room = |make: fn(&mut Builder), ambient| {
             let mut b = Builder::default();
             make(&mut b);
             blocks.append(&mut b.blocks);
-            b.finish(ambient)
+            b.bake(ambient, Some(&surfaces))
         };
         let foyer = room(foyer::build, 0.40);
         let hall = room(hall::build, 0.315);
@@ -140,16 +140,15 @@ impl View {
         let key = b.finish(1.2);
         let mut b = Builder::default();
         hall::cushion(&mut b, 0., 0., 0xa32635);
-        let seat = b.finish(0.51);
+        let seat = b.bake(0.51, Some(&surfaces));
         let slip = |stub| {
             let mut b = Builder::default();
             hall::ticket(&mut b, stub);
-            b.finish(0.61)
+            b.bake(0.61, Some(&surfaces))
         };
         let target = Self::make_target(1);
         let mat = scene::material();
-        let surfaces = crate::surfaces::atlas();
-        mat.set_texture("Surfaces", surfaces.clone());
+
         Self {
             foyer,
             hall,
@@ -163,7 +162,7 @@ impl View {
             door: door_leaf(),
             alice: Alice::new(),
             mat,
-            _surfaces: surfaces,
+            surfaces,
             film: scene::film(),
             blur: scene::bloom(),
             glow: render_target(480, 270),
@@ -206,6 +205,7 @@ impl View {
         let (_, h) = Self::SIZES[f.quality as usize];
         let w = (h as f32 * aspect).round().clamp(320., 2560.) as u32;
         if self.quality != f.quality || self.target.texture.width() as u32 != w {
+            self.surfaces.filter(f.quality > 0);
             self.quality = f.quality;
             self.target = render_target_ex(
                 w,
@@ -310,7 +310,7 @@ impl View {
         self.mat.set_uniform(
             "Detail",
             vec4(
-                detail as u8 as f32,
+                (f.quality > 0) as u8 as f32,
                 detail as u8 as f32,
                 playing as u8 as f32,
                 0.,

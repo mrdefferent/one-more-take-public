@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "one-more-take"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "audrey",
  "bevy_ecs",

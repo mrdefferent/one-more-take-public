@@ -9,7 +9,7 @@
 //! z=-16..-9: studio 13×7 west, edit suite 13×7 east.
 //! z=-26..-20: pump room 13×6 west, vault 13×6 east.
 //! z=-32..-26: tunnel 30×6. Cross-aisles z=-7 and -18, patrol x=31/49.
-use crate::scene::Builder;
+use crate::{scene::Builder, surfaces::Material as Mat};
 use std::f32::consts::{FRAC_PI_2 as RIGHT, PI};
 
 const IRON: u32 = 0x394043;
@@ -26,9 +26,10 @@ const HEIGHT: f32 = 3.6;
 
 fn lamp(b: &mut Builder, x: f32, z: f32, c: u32, range: f32) {
     for dx in [-0.58, 0.58] {
-        b.box3(x + dx, 3.32, z, 0.025, 0.56, 0.025, IRON);
+        b.mat(Mat::Metal)
+            .box3(x + dx, 3.32, z, 0.025, 0.56, 0.025, IRON);
     }
-    b.box3(x, 3.04, z, 1.53, 0.11, 0.38, IRON);
+    b.mat(Mat::Metal).box3(x, 3.04, z, 1.53, 0.11, 0.38, IRON);
     for dz in [-0.1, 0.1] {
         b.glow(x, 2.968, z + dz, 1.42, 0.05, 0.05, c);
     }
@@ -47,7 +48,7 @@ fn partition(b: &mut Builder, along_x: bool, fixed: f32, lo: f32, hi: f32, gap: 
     };
     for (a, e) in [(lo, gap - 1.), (gap + 1., hi)] {
         let (x, z, w, d) = geom((a + e) * 0.5, e - a, 0.18);
-        b.wall(x, 1.8, z, w, HEIGHT, d, 0x827e6a);
+        b.mat(Mat::Plaster).wall(x, 1.8, z, w, HEIGHT, d, 0x827e6a);
         for (y, h, depth, c) in [
             (0.64, 1.28, 0.196, paint),
             (0.07, 0.14, 0.23, IRON),
@@ -55,34 +56,47 @@ fn partition(b: &mut Builder, along_x: bool, fixed: f32, lo: f32, hi: f32, gap: 
             (1.355, 0.045, 0.22, PAPER),
         ] {
             let (x, z, w, d) = geom((a + e) * 0.5, e - a - 0.014, depth);
-            b.box3(x, y, z, w, h, d, c);
+            b.mat(Mat::Plaster).box3(x, y, z, w, h, d, c);
         }
     }
     for p in [gap - 1., gap + 1.] {
         let (x, z, w, d) = geom(p, 0.13, 0.33);
-        b.box3(x, 1.28, z, w, 2.56, d, IRON);
+        b.mat(Mat::Rust).box3(x, 1.28, z, w, 2.56, d, IRON);
     }
     let (x, z, w, d) = geom(gap, 2., 0.18);
-    b.box3(x, 3.05, z, w, 1.1, d, 0x827e6a);
+    b.mat(Mat::Plaster).box3(x, 3.05, z, w, 1.1, d, 0x827e6a);
     let (x, z, w, d) = geom(gap, 2.16, 0.34);
-    b.box3(x, 2.51, z, w, 0.14, d, IRON);
-    b.box3(x, 0.014, z, w, 0.028, d, STEEL);
+    b.mat(Mat::Rust).box3(x, 2.51, z, w, 0.14, d, IRON);
+    b.mat(Mat::Metal).box3(x, 0.014, z, w, 0.028, d, STEEL);
 }
 
 fn shell(b: &mut Builder) {
+    for (x, z) in [
+        (40.5, -3.1),
+        (39.4, -10.2),
+        (40.9, -21.4),
+        (30.8, -7.),
+        (50., -18.),
+    ] {
+        b.stain(x, 0.003, z, 1.35, 1.84);
+    }
     // Floor sections have a slightly different aggregate in each workshop.
-    b.box3(40., -0.09, -15., 30., 0.18, 34., 0x625c56);
-    b.box3(40., 3.7, -15., 30., 0.2, 34., 0x46423f);
+    b.mat(Mat::Linoleum)
+        .box3(40., -0.09, -15., 30., 0.18, 34., 0x625c56);
+    b.mat(Mat::Concrete)
+        .box3(40., 3.7, -15., 30., 0.2, 34., 0x46423f);
     for x in [25., 55.] {
-        b.wall(x, 1.8, -15., 0.18, HEIGHT, 34., 0x626464);
+        b.mat(Mat::Concrete)
+            .wall(x, 1.8, -15., 0.18, HEIGHT, 34., 0x626464);
         for y in [0.16, 1.3, 2.98] {
-            b.box3(x, y, -15., 0.25, 0.14, 34., IRON);
+            b.mat(Mat::Metal).box3(x, y, -15., 0.25, 0.14, 34., IRON);
         }
     }
     for z in [2., -32.] {
-        b.wall(40., 1.8, z, 30., HEIGHT, 0.18, 0x625e57);
+        b.mat(Mat::Brick)
+            .wall(40., 1.8, z, 30., HEIGHT, 0.18, 0x625e57);
         for y in [0.16, 2.98] {
-            b.box3(40., y, z, 30., 0.26, 0.28, IRON);
+            b.mat(Mat::Metal).box3(40., y, z, 30., 0.26, 0.28, IRON);
         }
     }
     for (left, wall, aisle, names) in [
@@ -107,7 +121,7 @@ fn shell(b: &mut Builder) {
         .into_iter()
         .enumerate()
         {
-            b.rug(
+            b.mat(Mat::Linoleum).rug(
                 left + 6.5,
                 (a + e) * 0.5,
                 12.8,
@@ -137,15 +151,18 @@ fn shell(b: &mut Builder) {
             }
             // Long ceiling conduits run along the old projection route.
             for dx in [-0.55, 0.55] {
-                b.box3(aisle + dx, 3.39, (a + e) * 0.5, 0.092, 0.13, e - a, IRON);
+                b.mat(Mat::Metal)
+                    .box3(aisle + dx, 3.39, (a + e) * 0.5, 0.092, 0.13, e - a, IRON);
             }
         }
     }
     for z in [-7., -18., -28.] {
         for dz in [-1.19, 1.19] {
-            b.box3(40., 3.39, z + dz, 29.85, 0.21, 0.18, IRON);
+            b.mat(Mat::Metal)
+                .box3(40., 3.39, z + dz, 29.85, 0.21, 0.18, IRON);
             for x in [27., 34., 46., 53.] {
-                b.box3(x, 1.7, z + dz, 0.22, 3.4, 0.22, IRON);
+                b.mat(Mat::Metal)
+                    .box3(x, 1.7, z + dz, 0.22, 3.4, 0.22, IRON);
                 b.block(x, z + dz, 0.22, 0.22);
                 for j in 0..4 {
                     b.box3(x, 0.68 + j as f32 * 0.18, z + dz, 0.24, 0.072, 0.24, YELLOW);
@@ -164,9 +181,9 @@ fn shell(b: &mut Builder) {
         }
     }
     for z in [-2., -8., -14., -20., -26.] {
-        b.box3(40., 3.27, z, 3.97, 0.25, 0.16, IRON);
+        b.mat(Mat::Metal).box3(40., 3.27, z, 3.97, 0.25, 0.16, IRON);
         for x in [38.62, 41.38] {
-            b.box3(x, 3.08, z, 0.25, 0.1, 0.13, STEEL);
+            b.mat(Mat::Metal).box3(x, 3.08, z, 0.25, 0.1, 0.13, STEEL);
         }
     }
     for (x, c) in [(38.6, RUST), (38.83, IRON), (41.4, JADE)] {
@@ -180,11 +197,13 @@ fn shell(b: &mut Builder) {
     ] {
         lamp(b, 40., z, c, 6.);
     }
-    b.box3(40., 1.28, 1.85, 2.16, 2.56, 0.16, IRON);
+    b.mat(Mat::Metal)
+        .box3(40., 1.28, 1.85, 2.16, 2.56, 0.16, IRON);
     b.box3(40., 1.22, 1.755, 1.93, 2.44, 0.06, 0x553126);
     b.box3(40., 1.72, 1.71, 1.43, 0.86, 0.055, 0x425558);
     for i in -3..=3 {
-        b.box3(40. + i as f32 * 0.2, 1.72, 1.67, 0.015, 0.86, 0.025, IRON);
+        b.mat(Mat::Metal)
+            .box3(40. + i as f32 * 0.2, 1.72, 1.67, 0.015, 0.86, 0.025, IRON);
     }
     b.box3(39.3, 1.03, 1.645, 0.076, 0.39, 0.14, YELLOW);
     b.sign(
@@ -207,21 +226,25 @@ fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
     b.block(x, z, 1.68, 0.64);
     b.box3(x, 1.08, z - s * 0.305, 1.68, 2.16, t, BLACK);
     for side in [-1., 1.] {
-        b.box3(x + side * 0.825, 1.08, z, t, 2.16, 0.64, IRON);
-        b.box3(x + side * 0.275, 1.08, z, t, 2.16, 0.6, IRON);
+        b.mat(Mat::Metal)
+            .box3(x + side * 0.825, 1.08, z, t, 2.16, 0.64, IRON);
+        b.mat(Mat::Metal)
+            .box3(x + side * 0.275, 1.08, z, t, 2.16, 0.6, IRON);
     }
-    b.box3(x, 2.145, z, 1.68, t, 0.64, IRON);
-    b.box3(x, 0.03, z, 1.68, 0.06, 0.64, IRON);
+    b.mat(Mat::Metal).box3(x, 2.145, z, 1.68, t, 0.64, IRON);
+    b.mat(Mat::Metal).box3(x, 0.03, z, 1.68, 0.06, 0.64, IRON);
     for j in [-1, 0, 1] {
         let xx = x + j as f32 * 0.55;
         let dz = z + s * 0.34;
         if j == 0 {
             // Door with five real horizontal gaps. The green glow sits behind them,
             // so from the corridor it still reads as strips of light.
-            b.box3(xx, 0.865, dz, 0.515, 1.57, 0.07, 0x66817b);
-            b.box3(xx, 2.01, dz, 0.515, 0.22, 0.07, 0x66817b);
+            b.mat(Mat::Rust)
+                .box3(xx, 0.865, dz, 0.515, 1.57, 0.07, 0x66817b);
+            b.mat(Mat::Rust)
+                .box3(xx, 2.01, dz, 0.515, 0.22, 0.07, 0x66817b);
             for i in 0..4 {
-                b.box3(
+                b.mat(Mat::Rust).box3(
                     xx,
                     1.6925 + i as f32 * 0.055,
                     dz,
@@ -233,14 +256,16 @@ fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
             }
             b.glow(xx, 1.78, z - s * 0.285, 0.46, 0.34, 0.012, 0x8fc598);
         } else {
-            b.box3(xx, 1.1, dz, 0.515, 2.04, 0.07, JADE);
+            b.mat(Mat::Rust).box3(xx, 1.1, dz, 0.515, 2.04, 0.07, JADE);
             for i in 0..5 {
                 let y = 1.69 + i as f32 * 0.05;
                 b.box3(xx, y, z + s * 0.38, 0.28, 0.02, 0.02, BLACK);
             }
         }
-        b.box3(xx + 0.145, 1.02, z + s * 0.411, 0.04, 0.19, 0.09, STEEL);
-        b.box3(xx, 1.51, z + s * 0.38, 0.14, 0.06, 0.014, PAPER);
+        b.mat(Mat::Metal)
+            .box3(xx + 0.145, 1.02, z + s * 0.411, 0.04, 0.19, 0.09, STEEL);
+        b.mat(Mat::Paper)
+            .box3(xx, 1.51, z + s * 0.38, 0.14, 0.06, 0.014, PAPER);
     }
 }
 
@@ -248,16 +273,22 @@ fn desk(b: &mut Builder, x: f32, z: f32, w: f32) {
     b.block(x, z, w, 0.82);
     for dx in [-w * 0.45, w * 0.45] {
         for dz in [-0.32, 0.32] {
-            b.box3(x + dx, 0.43, z + dz, 0.08, 0.86, 0.08, IRON);
+            b.mat(Mat::Metal)
+                .box3(x + dx, 0.43, z + dz, 0.08, 0.86, 0.08, IRON);
         }
     }
-    b.box3(x, 0.827, z, w, 0.089, 0.82, WOOD);
-    b.box3(x, 0.879, z, w - 0.024, 0.016, 0.796, WOOD);
+    b.mat(Mat::Wood).box3(x, 0.827, z, w, 0.089, 0.82, WOOD);
+    b.mat(Mat::Wood)
+        .box3(x, 0.879, z, w - 0.024, 0.016, 0.796, WOOD);
     // Drawer and folded iron pull stay inside the desk collision footprint.
-    b.box3(x, 0.701, z + 0.34, w * 0.56, 0.143, 0.065, WOOD);
-    b.box3(x, 0.714, z + 0.391, 0.187, 0.021, 0.036, STEEL);
-    b.box3(x, 0.72, z - 0.23, w - 0.12, 0.16, 0.14, IRON);
-    b.box3(x, 0.82, z + 0.41, w - 0.02, 0.034, 0.018, STEEL);
+    b.mat(Mat::Wood)
+        .box3(x, 0.701, z + 0.34, w * 0.56, 0.143, 0.065, WOOD);
+    b.mat(Mat::Metal)
+        .box3(x, 0.714, z + 0.391, 0.187, 0.021, 0.036, STEEL);
+    b.mat(Mat::Metal)
+        .box3(x, 0.72, z - 0.23, w - 0.12, 0.16, 0.14, IRON);
+    b.mat(Mat::Metal)
+        .box3(x, 0.82, z + 0.41, w - 0.02, 0.034, 0.018, STEEL);
 }
 
 fn generator(b: &mut Builder) {
@@ -265,10 +296,10 @@ fn generator(b: &mut Builder) {
     lamp(b, 34.4, -2.9, 0xa1d0cb, 5.);
     // Oil spreading out of the cradle toward the fuel drums.
     for (x, z) in [(26.11, 1.07), (27.07, 0.83), (27.81, 1.31)] {
-        b.cyl(x, 0.49, z, 0.327, 0.947, RUST);
+        b.mat(Mat::Rust).cyl(x, 0.49, z, 0.327, 0.947, RUST);
         b.block(x, z, 0.627, 0.627);
         for y in [0.115, 0.34, 0.69, 0.965] {
-            b.cyl(x, y, z, 0.347, 0.047, IRON);
+            b.mat(Mat::Metal).cyl(x, y, z, 0.347, 0.047, IRON);
         }
         b.cyl(x + 0.16, 1.004, z, 0.061, 0.042, BLACK);
     }
@@ -280,17 +311,20 @@ fn generator(b: &mut Builder) {
     ] {
         b.cyl(x, h * 0.5, z, r, h, 0x292126);
     }
-    b.wall(28., 0.15, -3., 3.87, 0.3, 1.6, IRON);
-    b.rail(26.55, 1., -3.1, 29.43, 1., -3.1, 0.67, JADE);
+    b.mat(Mat::Metal).wall(28., 0.15, -3., 3.87, 0.3, 1.6, IRON);
+    b.mat(Mat::Rust)
+        .rail(26.55, 1., -3.1, 29.43, 1., -3.1, 0.67, JADE);
     for i in 0..11 {
         let x = 26.65 + i as f32 * 0.215;
-        b.rail(x, 1., -3.1, x + 0.065, 1., -3.1, 0.714, IRON);
+        b.mat(Mat::Metal)
+            .rail(x, 1., -3.1, x + 0.065, 1., -3.1, 0.714, IRON);
     }
     b.box3(28., 1., -2.4, 1.14, 0.88, 0.3, BLACK);
     b.box3(28., 1., -2.24, 1.045, 0.75, 0.052, 0x95947c);
     for x in [27.71, 28., 28.29] {
         b.rail(x, 1.12, -2.23, x, 1.12, -2.155, 0.11, BLACK);
-        b.rail(x, 1.12, -2.155, x, 1.12, -2.14, 0.092, PAPER);
+        b.mat(Mat::Paper)
+            .rail(x, 1.12, -2.155, x, 1.12, -2.14, 0.092, PAPER);
         b.rail(x, 1.065, -2.125, x + 0.05, 1.17, -2.125, 0.012, RED);
     }
     for i in 0..6 {
@@ -317,13 +351,13 @@ fn generator(b: &mut Builder) {
         );
     }
     for x in [26.8, 27.38] {
-        b.cyl(x, 2.46, -3.1, 0.159, 1.96, RUST);
+        b.mat(Mat::Rust).cyl(x, 2.46, -3.1, 0.159, 1.96, RUST);
         for y in [1.85, 2.84, 3.21] {
-            b.cyl(x, y, -3.1, 0.213, 0.09, IRON);
+            b.mat(Mat::Metal).cyl(x, y, -3.1, 0.213, 0.09, IRON);
         }
     }
     for x in [33., 34., 35.] {
-        b.wall(
+        b.mat(Mat::Rust).wall(
             x,
             1.35,
             -4.69,
@@ -333,14 +367,16 @@ fn generator(b: &mut Builder) {
             if x == 34. { 0x997739 } else { JADE },
         );
         for y in [0.69, 1.95] {
-            b.box3(x, y, -4.491, 0.73, 0.13, 0.058, IRON);
+            b.mat(Mat::Metal)
+                .box3(x, y, -4.491, 0.73, 0.13, 0.058, IRON);
         }
         for dx in [-0.23, 0., 0.23] {
             b.box3(x + dx, 1.37, -4.47, 0.15, 0.62, 0.13, BLACK);
-            b.box3(x + dx, 1.45, -4.382, 0.09, 0.23, 0.076, PAPER);
+            b.mat(Mat::Paper)
+                .box3(x + dx, 1.45, -4.382, 0.09, 0.23, 0.076, PAPER);
             b.glow(x + dx, 1.21, -4.375, 0.065, 0.052, 0.081, 0xe54431);
         }
-        b.cyl(x, 2.91, -4.75, 0.055, 1.35, IRON);
+        b.mat(Mat::Metal).cyl(x, 2.91, -4.75, 0.055, 1.35, IRON);
     }
     b.sign(
         34.,
@@ -359,12 +395,13 @@ fn shelves(b: &mut Builder, x: f32, z: f32, reels: bool) {
     b.block(x, z, 2.92, 0.69);
     for dx in [-1.42, 1.42] {
         for dz in [-0.3, 0.3] {
-            b.box3(x + dx, 1.18, z + dz, 0.057, 2.36, 0.057, IRON);
+            b.mat(Mat::Metal)
+                .box3(x + dx, 1.18, z + dz, 0.057, 2.36, 0.057, IRON);
         }
     }
     for level in 0..5 {
         let y = 0.19 + level as f32 * 0.514;
-        b.box3(x, y, z, 2.92, 0.067, 0.69, IRON);
+        b.mat(Mat::Metal).box3(x, y, z, 2.92, 0.067, 0.69, IRON);
         if level == 4 {
             break;
         }
@@ -384,7 +421,7 @@ fn shelves(b: &mut Builder, x: f32, z: f32, reels: bool) {
                         0.122,
                         if k % 2 == 0 { STEEL } else { JADE },
                     );
-                    b.cyl(xx, yy + 0.045, z, 0.265, 0.018, IRON);
+                    b.mat(Mat::Metal).cyl(xx, yy + 0.045, z, 0.265, 0.018, IRON);
                 }
             } else {
                 b.box3(
@@ -398,7 +435,8 @@ fn shelves(b: &mut Builder, x: f32, z: f32, reels: bool) {
                 );
                 b.box3(xx, y + 0.405, z, 0.65, 0.056, 0.572, 0xc49f70);
                 for dz in [-0.28, 0.28] {
-                    b.box3(xx, y + 0.226, z + dz, 0.24, 0.105, 0.024, PAPER);
+                    b.mat(Mat::Paper)
+                        .box3(xx, y + 0.226, z + dz, 0.24, 0.105, 0.024, PAPER);
                 }
             }
         }
@@ -410,9 +448,11 @@ fn archive(b: &mut Builder) {
     desk(b, 52., -4.46, 3.66);
     b.box3(52., 0.907, -4.45, 0.74, 0.046, 0.47, BLACK);
     for x in [51.83, 52.17] {
-        b.box3(x, 0.944, -4.45, 0.32, 0.034, 0.43, PAPER);
+        b.mat(Mat::Paper)
+            .box3(x, 0.944, -4.45, 0.32, 0.034, 0.43, PAPER);
         for i in 0..7 {
-            b.box3(x, 0.968, -4.59 + i as f32 * 0.044, 0.218, 0.014, 0.01, IRON);
+            b.mat(Mat::Metal)
+                .box3(x, 0.968, -4.59 + i as f32 * 0.044, 0.218, 0.014, 0.01, IRON);
         }
     }
     for i in 0..6 {
@@ -426,12 +466,14 @@ fn archive(b: &mut Builder) {
             if i % 2 == 0 { RUST } else { PAPER },
         );
     }
-    b.box3(52., 1.92, -4.834, 2.68, 1.48, 0.112, WOOD);
+    b.mat(Mat::Wood)
+        .box3(52., 1.92, -4.834, 2.68, 1.48, 0.112, WOOD);
     // The same group photograph was pinned up repeatedly, with one face inked out.
     for j in 0..4 {
         let x = 51.13 + j as f32 * 0.58;
         for y in [1.59, 2.19] {
-            b.box3(x, y, -4.757, 0.475, 0.524, 0.023, PAPER);
+            b.mat(Mat::Paper)
+                .box3(x, y, -4.757, 0.475, 0.524, 0.023, PAPER);
             b.box3(x, y + 0.033, -4.734, 0.407, 0.397, 0.022, 0x4b4143);
             for dx in [-0.094, 0.094] {
                 b.box3(x + dx, y - 0.084, -4.71, 0.15, 0.162, 0.021, BLACK);
@@ -455,12 +497,14 @@ fn archive(b: &mut Builder) {
 
 // Low voltage test generators. White speaker cones stand out even in a blackout.
 fn noise_machine(b: &mut Builder, x: f32, z: f32, s: f32) {
-    b.wall(x, 0.81, z, 0.53, 1.62, 0.78, WOOD);
+    b.mat(Mat::Wood).wall(x, 0.81, z, 0.53, 1.62, 0.78, WOOD);
     let f = x + s * 0.283;
     b.box3(f, 0.8, z, 0.054, 1.5, 0.661, BLACK);
     for y in [0.52, 1.18] {
-        b.rail(f, y, z, f + s * 0.068, y, z, 0.235, IRON);
-        b.rail(f + s * 0.068, y, z, f + s * 0.087, y, z, 0.195, PAPER);
+        b.mat(Mat::Metal)
+            .rail(f, y, z, f + s * 0.068, y, z, 0.235, IRON);
+        b.mat(Mat::Paper)
+            .rail(f + s * 0.068, y, z, f + s * 0.087, y, z, 0.195, PAPER);
         b.rail(f + s * 0.087, y, z, f + s * 0.124, y, z, 0.105, BLACK);
     }
     for j in -3..=3 {
@@ -487,20 +531,24 @@ fn noise_machine(b: &mut Builder, x: f32, z: f32, s: f32) {
         BLACK,
         YELLOW,
     );
-    b.box3(x + s * 0.323, 1.85, z, 0.018, 0.31, 1.5, IRON);
-    b.cyl(x, 1.86, z, 0.031, 0.48, STEEL);
+    b.mat(Mat::Metal)
+        .box3(x + s * 0.323, 1.85, z, 0.018, 0.31, 1.5, IRON);
+    b.mat(Mat::Metal).cyl(x, 1.86, z, 0.031, 0.48, STEEL);
 }
 
 fn recording(b: &mut Builder) {
     lamp(b, 28.35, -14.1, 0xa4e4c7, 6.);
     b.light(35., 1.65, -10.56, 4.5, 0xff4e32, 1.26);
     desk(b, 28., -15.36, 4.07);
-    b.box3(28., 1.385, -15.49, 1.6, 0.99, 0.4, IRON);
+    b.mat(Mat::Metal)
+        .box3(28., 1.385, -15.49, 1.6, 0.99, 0.4, IRON);
     b.box3(28., 1.384, -15.278, 1.5, 0.892, 0.04, 0xb1ae93);
     for x in [27.637, 28.363] {
         b.rail(x, 1.535, -15.291, x, 1.535, -15.2, 0.272, BLACK);
-        b.rail(x, 1.535, -15.206, x, 1.535, -15.165, 0.251, STEEL);
-        b.rail(x, 1.535, -15.18, x, 1.535, -15.13, 0.053, IRON);
+        b.mat(Mat::Metal)
+            .rail(x, 1.535, -15.206, x, 1.535, -15.165, 0.251, STEEL);
+        b.mat(Mat::Metal)
+            .rail(x, 1.535, -15.18, x, 1.535, -15.13, 0.053, IRON);
         for i in 0..5 {
             let a = i as f32 * PI * 0.4;
             let dx = x + a.cos() * 0.155;
@@ -521,9 +569,11 @@ fn recording(b: &mut Builder) {
         );
     }
     for x in [26.64, 29.36] {
-        b.box3(x, 1.17, -15.46, 0.5, 0.56, 0.54, WOOD);
+        b.mat(Mat::Wood)
+            .box3(x, 1.17, -15.46, 0.5, 0.56, 0.54, WOOD);
         b.rail(x, 1.17, -15.245, x, 1.17, -15.146, 0.19, BLACK);
-        b.rail(x, 1.17, -15.19, x, 1.17, -15.12, 0.06, IRON);
+        b.mat(Mat::Metal)
+            .rail(x, 1.17, -15.19, x, 1.17, -15.12, 0.06, IRON);
     }
     for dx in 0..16 {
         b.box3(
@@ -538,13 +588,16 @@ fn recording(b: &mut Builder) {
     }
     // An empty booth, three microphones set at different heights, a fourth
     // one set against the window, facing the observer on the other side.
-    b.wall(34.9, 0.515, -11.62, 4.44, 1.03, 0.2, WOOD);
-    b.box3(34.9, 3.18, -11.62, 4.44, 0.84, 0.2, WOOD);
+    b.mat(Mat::Wood)
+        .wall(34.9, 0.515, -11.62, 4.44, 1.03, 0.2, WOOD);
+    b.mat(Mat::Wood)
+        .box3(34.9, 3.18, -11.62, 4.44, 0.84, 0.2, WOOD);
     for x in [32.74, 34.9, 37.06] {
-        b.box3(x, 1.89, -11.62, 0.095, 1.74, 0.18, IRON);
+        b.mat(Mat::Metal)
+            .box3(x, 1.89, -11.62, 0.095, 1.74, 0.18, IRON);
     }
     for x in [32.74, 37.06] {
-        b.wall(x, 1.8, -10.37, 0.17, 3.6, 2.49, WOOD);
+        b.mat(Mat::Wood).wall(x, 1.8, -10.37, 0.17, 3.6, 2.49, WOOD);
     }
     b.box3(34.9, 1.8, -9.16, 4.35, 3.6, 0.18, BLACK);
     b.sign(
@@ -565,9 +618,10 @@ fn recording(b: &mut Builder) {
         (35.69, -10.3, 1.01, -1.),
         (36.5, -11.15, 1.87, 1.),
     ] {
-        b.cyl(x, 0.09, z, 0.21, 0.14, IRON);
-        b.cyl(x, h * 0.5, z, 0.028, h, STEEL);
-        b.rail(x, h, z, x, h + 0.09, z + 0.34 * s, 0.058, IRON);
+        b.mat(Mat::Metal).cyl(x, 0.09, z, 0.21, 0.14, IRON);
+        b.mat(Mat::Metal).cyl(x, h * 0.5, z, 0.028, h, STEEL);
+        b.mat(Mat::Metal)
+            .rail(x, h, z, x, h + 0.09, z + 0.34 * s, 0.058, IRON);
         b.rail(
             x,
             h + 0.09,
@@ -592,7 +646,8 @@ fn recording(b: &mut Builder) {
         );
     }
     desk(b, 28.4, -9.91, 3.71);
-    b.box3(28.4, 0.958, -9.91, 3.27, 0.134, 0.767, IRON);
+    b.mat(Mat::Metal)
+        .box3(28.4, 0.958, -9.91, 3.27, 0.134, 0.767, IRON);
     for i in 0..16 {
         let x = 27. + i as f32 * 0.187;
         b.box3(x, 1.036, -9.92, 0.037, 0.024, 0.42, BLACK);
@@ -624,8 +679,8 @@ fn cutting_room(b: &mut Builder) {
     b.box3(52., 0.938, -15.37, 1.62, 0.1, 0.73, BLACK);
     b.glow(52., 0.996, -15.37, 1.525, 0.025, 0.679, 0xc7debe);
     for x in [50.57, 53.43] {
-        b.cyl(x, 0.984, -15.4, 0.346, 0.19, IRON);
-        b.cyl(x, 1.085, -15.4, 0.362, 0.03, STEEL);
+        b.mat(Mat::Metal).cyl(x, 0.984, -15.4, 0.346, 0.19, IRON);
+        b.mat(Mat::Metal).cyl(x, 1.085, -15.4, 0.362, 0.03, STEEL);
         b.cyl(x, 1.118, -15.4, 0.057, 0.054, BLACK);
         for i in 0..6 {
             let a = i as f32 * PI / 3.;
@@ -652,8 +707,10 @@ fn cutting_room(b: &mut Builder) {
         );
     }
     // The editing viewer and ruler.
-    b.box3(52., 1.573, -15.702, 1.104, 0.779, 0.297, IRON);
-    b.box3(52., 1.209, -15.74, 0.529, 0.636, 0.222, IRON);
+    b.mat(Mat::Metal)
+        .box3(52., 1.573, -15.702, 1.104, 0.779, 0.297, IRON);
+    b.mat(Mat::Metal)
+        .box3(52., 1.209, -15.74, 0.529, 0.636, 0.222, IRON);
     b.box3(52., 1.576, -15.534, 0.989, 0.661, 0.066, BLACK);
     b.glow(52., 1.57, -15.494, 0.877, 0.559, 0.033, 0xa5bcb5);
     b.box3(52., 1.48, -15.458, 0.177, 0.378, 0.074, 0x37353a);
@@ -663,16 +720,18 @@ fn cutting_room(b: &mut Builder) {
     shelves(b, 45.27, -12.58, true);
     // Racks of unspooled film strips hung to dry. A continuous cut-out
     // silhouette spans several disconnected frames.
-    b.rail(50.1, 2.61, -9.59, 54.75, 2.61, -9.59, 0.024, STEEL);
+    b.mat(Mat::Metal)
+        .rail(50.1, 2.61, -9.59, 54.75, 2.61, -9.59, 0.024, STEEL);
     for x in [50.1, 54.75] {
-        b.cyl(x, 3.11, -9.59, 0.027, 0.996, IRON);
+        b.mat(Mat::Metal).cyl(x, 3.11, -9.59, 0.027, 0.996, IRON);
     }
     b.box3(52.47, 1.7, -9.15, 4.2, 2.39, 0.1, 0x9f856d);
     for i in 0..10 {
         let x = 50.59 + i as f32 * 0.401;
         let h = 1.56 + (i * 3 % 7) as f32 * 0.104;
         b.box3(x, 2.62 - h * 0.5, -9.59, 0.266, h, 0.023, BLACK);
-        b.box3(x, 2.58, -9.59, 0.088, 0.18, 0.047, STEEL);
+        b.mat(Mat::Metal)
+            .box3(x, 2.58, -9.59, 0.088, 0.18, 0.047, STEEL);
         for k in 0..6 {
             let y = 2.389 - k as f32 * 0.252;
             let ink = match k {
@@ -700,11 +759,14 @@ fn pumps(b: &mut Builder) {
     b.light(28.2, 1.2, -24.91, 4., 0xffb27e, 1.08);
     // The water mains climb over the doorway, leaving the north route open.
     for (a, e, riser) in [(25.28, 29.68, 29.68), (32.32, 37.65, 32.32)] {
-        b.rail(a, 0.621, -25.52, e, 0.621, -25.52, 0.297, IRON);
+        b.mat(Mat::Metal)
+            .rail(a, 0.621, -25.52, e, 0.621, -25.52, 0.297, IRON);
         b.block((a + e) * 0.5, -25.52, e - a + 0.32, 0.62);
-        b.cyl(riser, 1.79, -25.52, 0.296, 2.84, IRON);
+        b.mat(Mat::Metal)
+            .cyl(riser, 1.79, -25.52, 0.296, 2.84, IRON);
     }
-    b.rail(29.68, 3.06, -25.52, 32.32, 3.06, -25.52, 0.284, IRON);
+    b.mat(Mat::Metal)
+        .rail(29.68, 3.06, -25.52, 32.32, 3.06, -25.52, 0.284, IRON);
     for (x, c, label) in [
         (28.98, 0x3477bd, "СИНИЙ   2"),
         (33.08, RED, "КРАСНЫЙ   5"),
@@ -712,16 +774,19 @@ fn pumps(b: &mut Builder) {
     ] {
         b.cyl(x, 2.06, -25.52, 0.189, 3., c);
         for y in [1.03, 1.326, 2.67, 3.39] {
-            b.cyl(x, y, -25.52, 0.23, 0.098, STEEL);
+            b.mat(Mat::Metal).cyl(x, y, -25.52, 0.23, 0.098, STEEL);
         }
         b.box3(x, 2., -25.314, 1.488, 0.45, 0.069, c);
         b.sign(x, 2., -25.264, 1.35, 0.331, 0., label, PAPER, BLACK);
-        b.rail(x, 1.18, -25.52, x, 1.18, -25.193, 0.234, IRON);
-        b.rail(x, 1.18, -25.193, x, 1.18, -25.177, 0.192, PAPER);
+        b.mat(Mat::Metal)
+            .rail(x, 1.18, -25.52, x, 1.18, -25.193, 0.234, IRON);
+        b.mat(Mat::Paper)
+            .rail(x, 1.18, -25.193, x, 1.18, -25.177, 0.192, PAPER);
         b.rail(x, 1.11, -25.151, x + 0.097, 1.289, -25.151, 0.017, RED);
     }
-    b.cyl(28., 1.98, -25.49, 0.256, 3.3, JADE);
-    b.rail(28., 1.26, -25.47, 28., 1.26, -25.074, 0.129, IRON);
+    b.mat(Mat::Rust).cyl(28., 1.98, -25.49, 0.256, 3.3, JADE);
+    b.mat(Mat::Metal)
+        .rail(28., 1.26, -25.47, 28., 1.26, -25.074, 0.129, IRON);
     for i in 0..12 {
         let a = i as f32 * PI / 6.;
         let point = |v: f32| (28. + 0.453 * v.cos(), 1.26 + 0.453 * v.sin());
@@ -734,13 +799,14 @@ fn pumps(b: &mut Builder) {
     }
     b.rail(28., 1.26, -25.14, 28., 1.26, -24.961, 0.136, YELLOW);
     for x in [26.38, 28.21, 33.7] {
-        b.cyl(x, 1.41, -21.26, 0.8, 2.75, JADE);
+        b.mat(Mat::Rust).cyl(x, 1.41, -21.26, 0.8, 2.75, JADE);
         b.block(x, -21.26, 1.42, 1.42);
         for y in [0.19, 1.9, 2.68] {
-            b.cyl(x, y, -21.26, 0.832, 0.116, IRON);
+            b.mat(Mat::Metal).cyl(x, y, -21.26, 0.832, 0.116, IRON);
         }
-        b.cyl(x, 3.15, -21.26, 0.172, 0.89, RUST);
-        b.box3(x, 1.34, -22.047, 0.51, 0.36, 0.076, STEEL);
+        b.mat(Mat::Rust).cyl(x, 3.15, -21.26, 0.172, 0.89, RUST);
+        b.mat(Mat::Metal)
+            .box3(x, 1.34, -22.047, 0.51, 0.36, 0.076, STEEL);
     }
     for j in 0..19 {
         b.box3(
@@ -759,11 +825,14 @@ fn vault(b: &mut Builder) {
     lamp(b, 51.6, -24.08, 0xfb784b, 5.9);
     shelves(b, 44.41, -25.17, true);
     shelves(b, 52.38, -20.89, true);
-    b.wall(52., 1., -25.408, 1.83, 2., 0.875, IRON);
+    b.mat(Mat::Metal)
+        .wall(52., 1., -25.408, 1.83, 2., 0.875, IRON);
     b.box3(52., 1., -24.96, 1.597, 1.758, 0.123, BLACK);
-    b.box3(52., 1., -24.9, 1.505, 1.687, 0.101, JADE);
+    b.mat(Mat::Rust)
+        .box3(52., 1., -24.9, 1.505, 1.687, 0.101, JADE);
     for y in [0.39, 1.64] {
-        b.cyl(52.767, y, -24.807, 0.067, 0.29, STEEL);
+        b.mat(Mat::Metal)
+            .cyl(52.767, y, -24.807, 0.067, 0.29, STEEL);
     }
     for (r, z, c) in [
         (0.322, -24.78, BLACK),
@@ -776,7 +845,8 @@ fn vault(b: &mut Builder) {
         let a = k as f32 * PI / 6.;
         let x = 52. + 0.263 * a.cos();
         let y = 1.08 + 0.263 * a.sin();
-        b.box3(x, y, -24.767, 0.039, 0.039, 0.043, PAPER);
+        b.mat(Mat::Paper)
+            .box3(x, y, -24.767, 0.039, 0.039, 0.043, PAPER);
     }
     b.box3(51.435, 1.08, -24.774, 0.09, 0.52, 0.292, YELLOW);
     b.sign(
@@ -793,9 +863,10 @@ fn vault(b: &mut Builder) {
     for i in 0..4 {
         let x = 43.42 + i as f32 * 0.6;
         b.cyl(x, 0.614, -20.61, 0.203, 1.135, RED);
-        b.cyl(x, 1.266, -20.61, 0.093, 0.19, IRON);
-        b.rail(x, 1.34, -20.61, x + 0.17, 1.34, -20.61, 0.041, STEEL);
-        b.cyl(x, 0.75, -20.61, 0.21, 0.31, PAPER);
+        b.mat(Mat::Metal).cyl(x, 1.266, -20.61, 0.093, 0.19, IRON);
+        b.mat(Mat::Metal)
+            .rail(x, 1.34, -20.61, x + 0.17, 1.34, -20.61, 0.041, STEEL);
+        b.mat(Mat::Paper).cyl(x, 0.75, -20.61, 0.21, 0.31, PAPER);
     }
     b.block(44.32, -20.61, 2.29, 0.42);
     b.light(44.27, 1.38, -21.7, 4.23, 0xa7b5d7, 0.85);
@@ -806,10 +877,12 @@ fn tunnel(b: &mut Builder) {
     b.box3(40., 3.21, -30.04, 29.8, 0.764, 3.8, 0x25272a);
     for k in 0..10 {
         let x = 25.32 + k as f32 * 3.;
-        b.box3(x, 2.75, -30.024, 0.231, 0.216, 3.81, IRON);
+        b.mat(Mat::Metal)
+            .box3(x, 2.75, -30.024, 0.231, 0.216, 3.81, IRON);
         // Offset the wall rib beside the letter instead of intersecting the paper.
         let rib = if k == 5 { 41.02 } else { x };
-        b.wall(rib, 1.41, -31.7, 0.317, 2.82, 0.352, IRON);
+        b.mat(Mat::Metal)
+            .wall(rib, 1.41, -31.7, 0.317, 2.82, 0.352, IRON);
         if k % 3 == 0 {
             b.glow(x, 2.389, -31.476, 0.157, 0.281, 0.102, 0xff3b25);
             b.light(x, 2.176, -30.81, 4.36, 0xf03721, 1.05);
@@ -823,17 +896,21 @@ fn tunnel(b: &mut Builder) {
         }
     }
     for h in [0.37, 0.714, 2.497] {
-        b.rail(25.22, h, -31.574, 54.78, h, -31.574, 0.126, RUST);
+        b.mat(Mat::Rust)
+            .rail(25.22, h, -31.574, 54.78, h, -31.574, 0.126, RUST);
     }
     // Recessed storm drain, welded frame with sediment along the sill.
     b.box3(25.165, 1.28, -29.36, 0.134, 2.569, 2.35, BLACK);
     for j in -5..=5 {
-        b.cyl(25.291, 1.231, -29.36 + j as f32 * 0.214, 0.036, 2.46, IRON);
+        b.mat(Mat::Metal)
+            .cyl(25.291, 1.231, -29.36 + j as f32 * 0.214, 0.036, 2.46, IRON);
     }
     for h in [0.09, 1.24, 2.46] {
-        b.box3(25.324, h, -29.36, 0.056, 0.078, 2.36, IRON);
+        b.mat(Mat::Metal)
+            .box3(25.324, h, -29.36, 0.056, 0.078, 2.36, IRON);
         for z in [-30.46, -28.26] {
-            b.box3(25.361, h, z, 0.026, 0.036, 0.036, RUST);
+            b.mat(Mat::Rust)
+                .box3(25.361, h, z, 0.026, 0.036, 0.036, RUST);
         }
     }
     for i in 0..11 {
@@ -852,17 +929,20 @@ fn tunnel(b: &mut Builder) {
     // A camera faces the note, set so its lens lines up with the long aisle.
     b.box3(40., 1.44, -31.818, 1.45, 1.16, 0.107, BLACK);
     for y in [0.89, 1.99] {
-        b.box3(40., y, -31.69, 1.49, 0.072, 0.092, IRON);
+        b.mat(Mat::Metal)
+            .box3(40., y, -31.69, 1.49, 0.072, 0.092, IRON);
     }
     for side in [-1., 1.] {
         for i in 0..4 {
             let x = 40. + side * (0.323 + i as f32 * 0.127);
-            b.cyl(x, 1.44, -31.69, 0.023, 1.1, STEEL);
-            b.cyl(x, 0.963, -31.69, 0.026, 0.076, RUST);
+            b.mat(Mat::Metal).cyl(x, 1.44, -31.69, 0.023, 1.1, STEEL);
+            b.mat(Mat::Rust).cyl(x, 0.963, -31.69, 0.026, 0.076, RUST);
         }
     }
-    b.box3(40., 1.80, -31.75, 0.69, 0.053, 0.042, IRON);
-    b.box3(40., 1.45, -31.746, 0.526, 0.784, 0.04, PAPER);
+    b.mat(Mat::Metal)
+        .box3(40., 1.80, -31.75, 0.69, 0.053, 0.042, IRON);
+    b.mat(Mat::Paper)
+        .box3(40., 1.45, -31.746, 0.526, 0.784, 0.04, PAPER);
     for j in 0..10 {
         b.box3(
             40.,
@@ -876,7 +956,8 @@ fn tunnel(b: &mut Builder) {
     }
     b.box3(40., 1.8, -31.702, 0.036, 0.034, 0.104, RED);
     b.box3(40., 2.39, -31.24, 0.427, 0.247, 0.528, BLACK);
-    b.rail(40., 2.382, -31.04, 40., 2.382, -30.89, 0.088, STEEL);
+    b.mat(Mat::Metal)
+        .rail(40., 2.382, -31.04, 40., 2.382, -30.89, 0.088, STEEL);
     b.glow(39.852, 2.402, -30.937, 0.042, 0.043, 0.102, 0xff2121);
     b.light(40., 1.8, -30.917, 3.48, 0xf9dfae, 1.);
     // A boot track abruptly becomes a trail of hand prints near the siren.
@@ -904,9 +985,11 @@ fn tunnel(b: &mut Builder) {
             }
         }
     }
-    b.wall(54.627, 1.386, -30., 0.418, 1.432, 1.28, RUST);
+    b.mat(Mat::Rust)
+        .wall(54.627, 1.386, -30., 0.418, 1.432, 1.28, RUST);
     b.box3(54.39, 1.389, -30., 0.081, 1.223, 1.088, BLACK);
-    b.rail(54.38, 1.45, -30., 54.299, 1.45, -30., 0.334, STEEL);
+    b.mat(Mat::Metal)
+        .rail(54.38, 1.45, -30., 54.299, 1.45, -30., 0.334, STEEL);
     b.rail(54.323, 1.45, -30., 54.196, 1.45, -30., 0.246, RED);
     b.sign(
         54.77,
@@ -924,7 +1007,6 @@ fn tunnel(b: &mut Builder) {
 }
 
 pub fn build(b: &mut Builder) {
-    b.textured = true;
     shell(b);
     traces(b);
     for x in [25.15, 54.85] {
@@ -1046,10 +1128,11 @@ fn traces(b: &mut Builder) {
     // Emergency wall lights at the far ends of the cross passages.
     for x in [25.15, 54.85] {
         for z in [-7., -18.] {
-            b.box3(x, 1.67, z, 0.17, 0.73, 0.325, IRON);
+            b.mat(Mat::Metal).box3(x, 1.67, z, 0.17, 0.73, 0.325, IRON);
             b.glow(x, 1.67, z, 0.214, 0.57, 0.216, 0xff8a53);
             for i in -2..=2 {
-                b.box3(x, 1.67 + i as f32 * 0.112, z, 0.232, 0.029, 0.264, IRON);
+                b.mat(Mat::Metal)
+                    .box3(x, 1.67 + i as f32 * 0.112, z, 0.232, 0.029, 0.264, IRON);
             }
             b.light(x, 1.67, z, 2.84, 0xfb673f, 0.876);
         }

@@ -6,7 +6,7 @@
 //! Keep the centre path at x=3.75 and both return aisles clear of debris.
 //! Hall bounds x=-5..12.5 z=-26..-5 (17.5×21 m). 8 rows at 1.46 m.
 //! Screen at z=-25.6, mic z=-22.72, booth x=0.9, case x=9.1.
-use crate::scene::Builder;
+use crate::{scene::Builder, surfaces::Material as Mat};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 const MID: f32 = 3.75;
@@ -21,7 +21,6 @@ const WINE: u32 = 0x681630;
 const RED: u32 = 0xb62d3b;
 
 pub fn build(b: &mut Builder) {
-    b.textured = true;
     room(b);
     proscenium(b);
     seating(b);
@@ -30,7 +29,8 @@ pub fn build(b: &mut Builder) {
         let x = 6.54 + 0.153 * i as f32;
         let z = -10.12 + 0.072 * ((i * 3) % 5) as f32;
         b.box3(x, 0.026, z, 0.118, 0.005, 0.188, 0xaf9876);
-        b.box3(x, 0.03, z - 0.043, 0.108, 0.004, 0.026, WINE);
+        b.mat(Mat::Fabric)
+            .box3(x, 0.03, z - 0.043, 0.108, 0.004, 0.026, WINE);
     }
     projector(b);
     film_case(b);
@@ -39,20 +39,31 @@ pub fn build(b: &mut Builder) {
 }
 
 fn room(b: &mut Builder) {
-    b.box3(MID, -0.075, -15.5, 17.5, 0.15, 21., 0x48343b);
+    b.stain(4.37, 0.017, -9.8, 0.54, 0.92);
+    b.stain(3.19, 0.017, -17.2, 0.72, 0.55);
+    b.stain(-4.47, 0.003, -12.4, 0.86, 1.53);
+    b.mat(Mat::Linoleum)
+        .box3(MID, -0.075, -15.5, 17.5, 0.15, 21., 0x48343b);
     b.box3(MID, 7.07, -15.5, 17.5, 0.14, 21., 0x221d2a);
-    b.wall(MID, 3.5, -26.1, 17.5, 7., 0.2, DARK);
+    b.mat(Mat::Plaster)
+        .wall(MID, 3.5, -26.1, 17.5, 7., 0.2, DARK);
     for s in [-1., 1.] {
         let x = MID + s * 8.75;
-        b.wall(x + s * 0.1, 3.5, -15.5, 0.2, 7., 21., 0x52404a);
+        b.mat(Mat::Plaster)
+            .wall(x + s * 0.1, 3.5, -15.5, 0.2, 7., 21., 0x52404a);
         // The foyer wall already spans the first 18 cm behind the door.
         let end = MID + s * 4.975;
-        b.wall(end, 3.5, -5.115, 7.55, 7., 0.20, 0x45323a);
-        b.box3(end, 0.60, -5.235, 7.55, 1.2, 0.08, WOOD);
-        b.box3(end, 1.19, -5.29, 7.55, 0.055, 0.065, TRIM);
-        b.box3(MID + s * 1.30, 1.42, -5.285, 0.19, 2.84, 0.17, WOOD);
+        b.mat(Mat::Plaster)
+            .wall(end, 3.5, -5.115, 7.55, 7., 0.20, 0x45323a);
+        b.mat(Mat::Wood)
+            .box3(end, 0.60, -5.235, 7.55, 1.2, 0.08, WOOD);
+        b.mat(Mat::Wood)
+            .box3(end, 1.19, -5.29, 7.55, 0.055, 0.065, TRIM);
+        b.mat(Mat::Wood)
+            .box3(MID + s * 1.30, 1.42, -5.285, 0.19, 2.84, 0.17, WOOD);
         b.box3(MID + s * 1.38, 1.42, -5.384, 0.03, 2.84, 0.035, BRASS);
-        b.box3(x - s * 0.035, 0.58, -15.5, 0.07, 1.16, 21., WOOD);
+        b.mat(Mat::Wood)
+            .box3(x - s * 0.035, 0.58, -15.5, 0.07, 1.16, 21., WOOD);
         for (y, h, d, c) in [
             (0.12, 0.24, 0.14, DARK),
             (1.16, 0.08, 0.13, TRIM),
@@ -65,11 +76,14 @@ fn room(b: &mut Builder) {
         }
         for i in 0..5 {
             let z = -6.9 - 4.28 * i as f32;
-            b.box3(x - s * 0.11, 3.4, z, 0.24, 6.8, 0.52, WOOD);
+            b.mat(Mat::Wood)
+                .box3(x - s * 0.11, 3.4, z, 0.24, 6.8, 0.52, WOOD);
             for dz in [-0.18, 0.18] {
-                b.box3(x - s * 0.242, 3.14, z + dz, 0.04, 4.84, 0.035, TRIM);
+                b.mat(Mat::Wood)
+                    .box3(x - s * 0.242, 3.14, z + dz, 0.04, 4.84, 0.035, TRIM);
             }
-            b.box3(x - s * 0.19, 5.36, z, 0.38, 0.3, 0.73, TRIM);
+            b.mat(Mat::Wood)
+                .box3(x - s * 0.19, 5.36, z, 0.38, 0.3, 0.73, TRIM);
             b.box3(x - s * 0.23, 5.50, z, 0.46, 0.08, 0.86, BRASS);
             b.box3(x - s * 0.21, 0.69, z, 0.42, 1.38, 0.65, 0x64352c);
             b.block(x - s * 0.15, z, 0.52, 0.63);
@@ -77,12 +91,13 @@ fn room(b: &mut Builder) {
             let lit = !(i == 2 && s > 0.);
             let lx = x - s * 0.375;
             b.cyl(lx, 2.49, z, 0.115, 0.16, BRASS);
-            b.cyl(lx, 3.22, z, 0.12, 0.09, TRIM);
+            b.mat(Mat::Wood).cyl(lx, 3.22, z, 0.12, 0.09, TRIM);
             if lit {
                 b.glow(lx, 2.87, z, 0.145, 0.62, 0.16, 0xffc27f);
                 b.light(lx - s * 0.38, 2.85, z, 4.4, 0xff9b62, 1.46);
             } else {
-                b.box3(lx, 2.87, z, 0.145, 0.62, 0.16, STEEL);
+                b.mat(Mat::Metal)
+                    .box3(lx, 2.87, z, 0.145, 0.62, 0.16, STEEL);
                 b.rail(
                     lx - 0.078,
                     2.9,
@@ -95,14 +110,16 @@ fn room(b: &mut Builder) {
                 );
             }
             for k in -1..=1 {
-                b.cyl(lx - s * 0.09, 2.86, z + k as f32 * 0.072, 0.009, 0.66, TRIM);
+                b.mat(Mat::Wood)
+                    .cyl(lx - s * 0.09, 2.86, z + k as f32 * 0.072, 0.009, 0.66, TRIM);
             }
             if i < 4 {
                 // Recessed acoustic fabric panels.
                 let panel = z - 2.14;
-                b.box3(x - s * 0.035, 3.4, panel, 0.075, 3.66, 3.46, 0x663344);
+                b.mat(Mat::Fabric)
+                    .box3(x - s * 0.035, 3.4, panel, 0.075, 3.66, 3.46, 0x663344);
                 for j in -4..=4 {
-                    b.box3(
+                    b.mat(Mat::Fabric).box3(
                         x - s * 0.082,
                         3.4,
                         panel + j as f32 * 0.37,
@@ -113,30 +130,49 @@ fn room(b: &mut Builder) {
                     );
                 }
                 for k in [-1., 1.] {
-                    b.box3(x - s * 0.09, 3.4, panel + k * 1.75, 0.06, 3.72, 0.05, TRIM);
-                    b.box3(x - s * 0.09, 3.4 + k * 1.84, panel, 0.06, 0.05, 3.47, TRIM);
+                    b.mat(Mat::Wood).box3(
+                        x - s * 0.09,
+                        3.4,
+                        panel + k * 1.75,
+                        0.06,
+                        3.72,
+                        0.05,
+                        TRIM,
+                    );
+                    b.mat(Mat::Wood).box3(
+                        x - s * 0.09,
+                        3.4 + k * 1.84,
+                        panel,
+                        0.06,
+                        0.05,
+                        3.47,
+                        TRIM,
+                    );
                 }
             }
         }
         for z in [-8.6, -14.85, -21.1] {
             let xx = MID + s * 4.42;
-            b.cyl(xx, 6.48, z, 0.017, 1.10, TRIM);
-            b.cyl(xx, 5.93, z, 0.44, 0.065, TRIM);
+            b.mat(Mat::Wood).cyl(xx, 6.48, z, 0.017, 1.10, TRIM);
+            b.mat(Mat::Wood).cyl(xx, 5.93, z, 0.44, 0.065, TRIM);
             b.cyl(xx, 5.82, z, 0.34, 0.17, 0xb49c72);
             b.cyl(xx, 5.70, z, 0.21, 0.08, 0xc0ac89);
-            b.cyl(xx, 5.62, z, 0.066, 0.11, WOOD);
+            b.mat(Mat::Wood).cyl(xx, 5.62, z, 0.066, 0.11, WOOD);
         }
     }
     for z in [-6.9, -11.18, -15.46, -19.74, -24.02] {
         b.box3(MID, 6.85, z, 17.48, 0.31, 0.46, DARK);
-        b.box3(MID, 6.69, z, 17.48, 0.045, 0.5, TRIM);
+        b.mat(Mat::Wood).box3(MID, 6.69, z, 17.48, 0.045, 0.5, TRIM);
     }
     for x in [MID - 2.65, MID + 2.65] {
         b.box3(x, 6.75, -15.45, 0.38, 0.47, 20.8, DARK);
-        b.box3(x, 6.50, -15.45, 0.13, 0.04, 20.8, TRIM);
+        b.mat(Mat::Wood)
+            .box3(x, 6.50, -15.45, 0.13, 0.04, 20.8, TRIM);
     }
-    b.box3(MID, 4.825, -5.115, 2.40, 4.35, 0.2, 0x45323a);
-    b.box3(MID, 2.74, -5.29, 2.43, 0.16, 0.17, WOOD);
+    b.mat(Mat::Plaster)
+        .box3(MID, 4.825, -5.115, 2.40, 4.35, 0.2, 0x45323a);
+    b.mat(Mat::Wood)
+        .box3(MID, 2.74, -5.29, 2.43, 0.16, 0.17, WOOD);
     b.box3(MID, 3.14, -5.34, 1.69, 0.45, 0.19, BLACK);
     b.sign(
         MID,
@@ -154,7 +190,8 @@ fn room(b: &mut Builder) {
     // Observation windows. The middle pane is lit from somewhere upstairs.
     for n in -1..=1 {
         let x = MID + 2.66 * n as f32;
-        b.box3(x, 4.65, -5.33, 1.77, 0.96, 0.28, TRIM);
+        b.mat(Mat::Wood)
+            .box3(x, 4.65, -5.33, 1.77, 0.96, 0.28, TRIM);
         b.box3(x, 4.65, -5.49, 1.67, 0.87, 0.08, BLACK);
         if n == 0 {
             b.glow(x, 4.65, -5.54, 1.50, 0.73, 0.027, 0x515b65);
@@ -163,9 +200,9 @@ fn room(b: &mut Builder) {
             b.light(x, 4.64, -5.88, 2.15, 0xa3ccef, 0.55);
         }
         b.box3(x - 0.20, 4.65, -5.735, 0.055, 0.96, 0.076, DARK);
-        b.box3(x, 4.15, -5.5, 1.86, 0.11, 0.61, WOOD);
+        b.mat(Mat::Wood).box3(x, 4.15, -5.5, 1.86, 0.11, 0.61, WOOD);
     }
-    b.rug(MID, -13.94, 2.32, 17.84, 0x922132);
+    b.mat(Mat::Carpet).rug(MID, -13.94, 2.32, 17.84, 0x922132);
     for s in [-1., 1.] {
         for (u, w, c) in [
             (1.13, 0.032, TRIM),
@@ -190,8 +227,10 @@ fn room(b: &mut Builder) {
 
 fn proscenium(b: &mut Builder) {
     // Raised platform and velvet curtains. Keep the screen free for the reel.
-    b.wall(MID, 0.23, -24.49, 17.48, 0.46, 3.02, 0x693324);
-    b.box3(MID, 0.46, -24.51, 17.5, 0.037, 3.13, TRIM);
+    b.mat(Mat::Wood)
+        .wall(MID, 0.23, -24.49, 17.48, 0.46, 3.02, 0x693324);
+    b.mat(Mat::Wood)
+        .box3(MID, 0.46, -24.51, 17.5, 0.037, 3.13, TRIM);
     b.box3(MID, 0.325, -22.968, 17.45, 0.035, 0.043, BRASS);
     for i in -10..=10 {
         b.box3(
@@ -209,11 +248,12 @@ fn proscenium(b: &mut Builder) {
     b.light(MID, 2.9, -24.4, 8.5, 0xabcfff, 1.23);
     for s in [-1., 1.] {
         let x = MID + s * 7.21;
-        b.box3(x, 3.40, -25.22, 2.49, 6.0, 1.14, WINE);
+        b.mat(Mat::Fabric)
+            .box3(x, 3.40, -25.22, 2.49, 6.0, 1.14, WINE);
         for j in -5..=5 {
             let xx = x + j as f32 * 0.216;
             let palette = [0xbc233c, 0x912334, 0x801428];
-            b.box3(
+            b.mat(Mat::Fabric).box3(
                 xx,
                 3.37,
                 -24.6 + 0.035 * (j % 3) as f32,
@@ -227,11 +267,13 @@ fn proscenium(b: &mut Builder) {
             b.box3(x, 2.25 + dy, -24.43, 2.44, h, 0.32, c);
         }
         b.cyl(x - s * 0.84, 1.98, -24.23, 0.049, 0.62, BRASS);
-        b.cyl(x - s * 0.84, 1.58, -24.23, 0.11, 0.24, TRIM);
+        b.mat(Mat::Wood)
+            .cyl(x - s * 0.84, 1.58, -24.23, 0.11, 0.24, TRIM);
         b.light(x, 1.0, -23.39, 4.1, 0xff7250, 1.16);
         b.light(x, 5.23, -23.98, 3.1, 0xff9d61, 0.88);
     }
-    b.box3(MID, 6.37, -25.15, 17.49, 1.26, 1.22, WINE);
+    b.mat(Mat::Fabric)
+        .box3(MID, 6.37, -25.15, 17.49, 1.26, 1.22, WINE);
     for i in -35..=35 {
         let hem = 5.82 + 0.115 * (i as f32 * 0.54).cos();
         let x = MID + i as f32 * 0.246;
@@ -244,7 +286,8 @@ fn proscenium(b: &mut Builder) {
             0.28,
             if i % 2 == 0 { 0x9f1e33 } else { WINE },
         );
-        b.box3(x, hem, -24.35, 0.248, 0.052, 0.07, TRIM);
+        b.mat(Mat::Wood)
+            .box3(x, hem, -24.35, 0.248, 0.052, 0.07, TRIM);
     }
     b.light(MID, 5.99, -23.9, 5.3, 0xff9e79, 0.68);
     for i in -7..=7 {
@@ -254,11 +297,14 @@ fn proscenium(b: &mut Builder) {
     }
     // Unplugged ribbon microphone waiting just off the edge of the stage.
     b.cyl(MID, 0.069, -22.72, 0.19, 0.08, BLACK);
-    b.cyl(MID, 0.12, -22.72, 0.053, 0.086, STEEL);
-    b.cyl(MID, 0.71, -22.72, 0.017, 1.22, STEEL);
+    b.mat(Mat::Metal)
+        .cyl(MID, 0.12, -22.72, 0.053, 0.086, STEEL);
+    b.mat(Mat::Metal).cyl(MID, 0.71, -22.72, 0.017, 1.22, STEEL);
     b.cyl(MID, 1.069, -22.72, 0.028, 0.084, BRASS);
-    b.box3(MID, 1.356, -22.72, 0.15, 0.035, 0.06, STEEL);
-    b.box3(MID, 1.49, -22.72, 0.127, 0.194, 0.104, STEEL);
+    b.mat(Mat::Metal)
+        .box3(MID, 1.356, -22.72, 0.15, 0.035, 0.06, STEEL);
+    b.mat(Mat::Metal)
+        .box3(MID, 1.49, -22.72, 0.127, 0.194, 0.104, STEEL);
     for n in -3..=3 {
         b.box3(
             MID,
@@ -275,7 +321,8 @@ fn proscenium(b: &mut Builder) {
     b.rail(MID, 1.387, -22.75, MID + 0.14, 0.055, -22.82, 0.01, BLACK);
     b.rail(MID + 0.14, 0.055, -22.82, 5.47, 0.022, -22.21, 0.013, BLACK);
     b.rail(5.47, 0.022, -22.21, 6.9, 0.022, -22.66, 0.013, BLACK);
-    b.rail(6.9, 0.022, -22.66, 7.09, 0.022, -22.72, 0.022, STEEL);
+    b.mat(Mat::Metal)
+        .rail(6.9, 0.022, -22.66, 7.09, 0.022, -22.72, 0.022, STEEL);
     b.box3(MID + 0.034, 1.424, -22.67, 0.025, 0.026, 0.038, 0xf32916);
     b.light(MID, 1.78, -22.01, 2.0, 0xffdb9a, 0.97);
 }
@@ -295,8 +342,10 @@ fn seating(b: &mut Builder) {
             b.light(end, 1.7, z, 2.3, 0xed8d64, 0.24);
             for j in 0..=7 {
                 let x = edge + s * 0.85 * j as f32;
-                b.box3(x, 0.46, z, 0.062, 0.51, 0.34, 0x452425);
-                b.box3(x, 0.71, z, 0.091, 0.074, 0.637, 0x935431);
+                b.mat(Mat::Wood)
+                    .box3(x, 0.46, z, 0.062, 0.51, 0.34, 0x452425);
+                b.mat(Mat::Wood)
+                    .box3(x, 0.71, z, 0.091, 0.074, 0.637, 0x935431);
             }
             for j in 0..7 {
                 let x = start + s * 0.85 * j as f32;
@@ -308,7 +357,8 @@ fn seating(b: &mut Builder) {
                     // Someone pried the upholstered seat from its bolts.
                     b.box3(x, 0.46, z, 0.71, 0.042, 0.51, 0x472627);
                     for u in [-0.26, 0.26] {
-                        b.cyl(x + u, 0.522, z + 0.14, 0.016, 0.115, STEEL);
+                        b.mat(Mat::Metal)
+                            .cyl(x + u, 0.522, z + 0.14, 0.016, 0.115, STEEL);
                     }
                     b.box3(x - 0.16, 0.51, z + 0.218, 0.112, 0.048, 0.079, 0x8b1c28);
                     continue;
@@ -316,11 +366,16 @@ fn seating(b: &mut Builder) {
                 if !clue {
                     cushion(b, x, z, cloth);
                 }
-                b.box3(x, 0.775, z + 0.235, 0.754, 0.809, 0.142, 0x7a1b2d);
-                b.box3(x, 0.831, z + 0.164, 0.693, 0.686, 0.124, cloth);
-                b.box3(x, 1.151, z + 0.221, 0.712, 0.102, 0.188, cloth);
-                b.box3(x, 0.53, z + 0.315, 0.57, 0.037, 0.03, WOOD);
-                b.box3(x, 0.981, z + 0.32, 0.195, 0.091, 0.024, TRIM);
+                b.mat(Mat::Fabric)
+                    .box3(x, 0.775, z + 0.235, 0.754, 0.809, 0.142, 0x7a1b2d);
+                b.mat(Mat::Fabric)
+                    .box3(x, 0.831, z + 0.164, 0.693, 0.686, 0.124, cloth);
+                b.mat(Mat::Fabric)
+                    .box3(x, 1.151, z + 0.221, 0.712, 0.102, 0.188, cloth);
+                b.mat(Mat::Wood)
+                    .box3(x, 0.53, z + 0.315, 0.57, 0.037, 0.03, WOOD);
+                b.mat(Mat::Wood)
+                    .box3(x, 0.981, z + 0.32, 0.195, 0.091, 0.024, TRIM);
                 // All aisle tags use the same size. Tickets are small paper slips
                 // on their backs, drawn separately so they disappear on pickup.
                 if j == 0 || j == 6 {
@@ -361,7 +416,8 @@ fn seating(b: &mut Builder) {
                     );
                 }
                 if j == 0 {
-                    b.box3(edge - s * 0.046, 0.52, z, 0.03, 0.158, 0.276, TRIM);
+                    b.mat(Mat::Wood)
+                        .box3(edge - s * 0.046, 0.52, z, 0.03, 0.158, 0.276, TRIM);
                     b.sign(
                         edge - s * 0.068,
                         0.52,
@@ -386,7 +442,8 @@ fn projector(b: &mut Builder) {
     // Portable 16 mm machine left on a caretaker's two-tier trolley.
     for dx in [-0.428, 0.428] {
         for dz in [-0.535, 0.535] {
-            b.box3(x + dx, 0.514, z + dz, 0.053, 0.83, 0.06, STEEL);
+            b.mat(Mat::Metal)
+                .box3(x + dx, 0.514, z + dz, 0.053, 0.83, 0.06, STEEL);
             b.rail(
                 x + dx - 0.03,
                 0.08,
@@ -400,10 +457,12 @@ fn projector(b: &mut Builder) {
         }
     }
     for y in [0.206, 0.903] {
-        b.box3(x, y, z, 1.061, 0.081, 1.276, WOOD);
-        b.box3(x, y - 0.03, z, 1.075, 0.036, 1.295, STEEL);
+        b.mat(Mat::Wood).box3(x, y, z, 1.061, 0.081, 1.276, WOOD);
+        b.mat(Mat::Metal)
+            .box3(x, y - 0.03, z, 1.075, 0.036, 1.295, STEEL);
     }
-    b.cyl(x - 0.087, 0.308, z + 0.21, 0.30, 0.119, STEEL);
+    b.mat(Mat::Metal)
+        .cyl(x - 0.087, 0.308, z + 0.21, 0.30, 0.119, STEEL);
     b.cyl(x - 0.087, 0.38, z + 0.21, 0.32, 0.043, 0xbcb5aa);
     b.cyl(x - 0.084, 0.443, z + 0.21, 0.28, 0.078, 0x606960);
     b.box3(x, 0.972, z, 0.56, 0.071, 0.94, BLACK);
@@ -421,7 +480,8 @@ fn projector(b: &mut Builder) {
         );
     }
     b.box3(x + 0.251, 1.23, z - 0.19, 0.04, 0.255, 0.24, BLACK);
-    b.box3(x + 0.264, 1.228, z - 0.187, 0.03, 0.208, 0.132, TRIM);
+    b.mat(Mat::Wood)
+        .box3(x + 0.264, 1.228, z - 0.187, 0.03, 0.208, 0.132, TRIM);
     b.rail(
         x + 0.273,
         1.23,
@@ -498,10 +558,12 @@ fn projector(b: &mut Builder) {
                 );
             }
         }
-        b.rail(x + 0.197, y, rz, x + 0.254, y, rz, 0.067, TRIM);
+        b.mat(Mat::Wood)
+            .rail(x + 0.197, y, rz, x + 0.254, y, rz, 0.067, TRIM);
     }
     b.rail(x, 1.26, z - 0.401, x, 1.26, z - 0.553, 0.092, BLACK);
-    b.rail(x, 1.26, z - 0.546, x, 1.26, z - 0.586, 0.102, TRIM);
+    b.mat(Mat::Wood)
+        .rail(x, 1.26, z - 0.546, x, 1.26, z - 0.586, 0.102, TRIM);
     b.rail(x, 1.26, z - 0.585, x, 1.26, z - 0.597, 0.086, 0x798fa1);
     b.glow(x + 0.269, 1.071, z - 0.19, 0.02, 0.042, 0.038, 0xf97b48);
     // Frayed lead crawls toward the breaker along the outer aisle.
@@ -526,14 +588,17 @@ fn film_case(b: &mut Builder) {
     b.block(x, z, 1.52, 0.756);
     for u in [-0.64, 0.64] {
         for dz in [-0.29, 0.29] {
-            b.box3(x + u, 0.328, z + dz, 0.085, 0.656, 0.085, WOOD);
+            b.mat(Mat::Wood)
+                .box3(x + u, 0.328, z + dz, 0.085, 0.656, 0.085, WOOD);
         }
     }
-    b.box3(x, 0.636, z, 1.52, 0.119, 0.747, WOOD);
-    b.box3(x, 0.702, z, 1.527, 0.038, 0.752, TRIM);
+    b.mat(Mat::Wood).box3(x, 0.636, z, 1.52, 0.119, 0.747, WOOD);
+    b.mat(Mat::Wood)
+        .box3(x, 0.702, z, 1.527, 0.038, 0.752, TRIM);
     b.box3(x, 0.927, z, 1.047, 0.431, 0.648, 0x35403e);
     b.box3(x, 1.073, z, 1.083, 0.113, 0.666, 0x495a4e);
-    b.box3(x, 1.003, z, 1.097, 0.039, 0.677, TRIM);
+    b.mat(Mat::Wood)
+        .box3(x, 1.003, z, 1.097, 0.039, 0.677, TRIM);
     for u in [-0.438, 0.438] {
         b.box3(x + u, 0.934, z, 0.071, 0.434, 0.675, 0x75442e);
         b.box3(x + u, 0.972, z + 0.345, 0.091, 0.085, 0.028, BRASS);
@@ -570,7 +635,8 @@ fn film_case(b: &mut Builder) {
 fn poster(b: &mut Builder) {
     let (x, z) = (12.31, -16.6);
     b.box3(x + 0.03, 1.57, z, 0.088, 1.746, 1.201, DARK);
-    b.box3(x - 0.027, 1.57, z, 0.049, 1.687, 1.134, TRIM);
+    b.mat(Mat::Wood)
+        .box3(x - 0.027, 1.57, z, 0.049, 1.687, 1.134, TRIM);
     b.box3(x - 0.064, 1.58, z, 0.031, 1.604, 1.061, 0x927353);
     b.box3(x - 0.087, 1.885, z, 0.023, 0.978, 1.05, 0x85252c);
     b.sign(
@@ -701,7 +767,8 @@ fn breaker(b: &mut Builder) {
     let (x, z) = (-4.78, -12.);
     b.block(x, z, 0.36, 0.55);
     b.box3(x - 0.033, 1.42, z, 0.174, 0.918, 0.611, 0x4b5752);
-    b.box3(x + 0.062, 1.42, z, 0.042, 0.803, 0.562, STEEL);
+    b.mat(Mat::Metal)
+        .box3(x + 0.062, 1.42, z, 0.042, 0.803, 0.562, STEEL);
     b.box3(x + 0.097, 1.426, z, 0.036, 0.475, 0.297, BLACK);
     for dz in [-0.103, 0.103] {
         b.rail(
@@ -745,12 +812,15 @@ fn breaker(b: &mut Builder) {
 }
 
 pub fn cushion(b: &mut Builder, x: f32, z: f32, cloth: u32) {
-    b.box3(x, 0.474, z - 0.061, 0.738, 0.16, 0.513, cloth);
-    b.box3(x, 0.424, z - 0.319, 0.72, 0.096, 0.04, WINE);
+    b.mat(Mat::Fabric)
+        .box3(x, 0.474, z - 0.061, 0.738, 0.16, 0.513, cloth);
+    b.mat(Mat::Fabric)
+        .box3(x, 0.424, z - 0.319, 0.72, 0.096, 0.04, WINE);
 }
 pub fn ticket(b: &mut Builder, stub: bool) {
     let paper = if stub { 0xffd9a1 } else { 0xddc9a4 };
-    b.box3(0., 1.046, 0.352, 0.23, 0.112, 0.011, paper);
+    b.mat(Mat::Paper)
+        .box3(0., 1.046, 0.352, 0.23, 0.112, 0.011, paper);
     for y in [1.009, 1.078] {
         b.box3(0., y, 0.36, 0.20, 0.006, 0.005, 0x8b4134)
     }
