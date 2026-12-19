@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod actor;
 mod alice;
 mod audio;
 mod backrooms;
@@ -55,9 +56,9 @@ async fn main() {
         if is_key_pressed(KeyCode::F4) {
             game.cycle_look()
         }
-        game.update(dt, &v.blocks);
+        game.tick(dt, &v.blocks);
         v.render(&game.run, game.frame());
-        game.overlay(&u, dt);
+        game.panels(&u, &mut v, &mut perf, dt);
         perf.draw(&u);
         if game.exit {
             break;

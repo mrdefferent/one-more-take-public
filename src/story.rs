@@ -50,6 +50,8 @@ pub struct Run {
     pub seats: u8,
     pub ending: u8,
     pub selected: usize,
+    #[serde(default = "default_order")]
+    pub order: [usize; 8],
     pub deaths: u32,
     #[serde(default)]
     pub usher_gone: bool,
@@ -61,6 +63,9 @@ pub struct Run {
     pub charge: f32,
     #[serde(default)]
     pub usher_hits: u8,
+}
+fn default_order() -> [usize; 8] {
+    [0, 1, 2, 3, 4, 5, 6, 7]
 }
 impl Default for Run {
     fn default() -> Self {
@@ -82,6 +87,7 @@ impl Default for Run {
             seats: 0,
             ending: 0,
             selected: 0,
+            order: default_order(),
             deaths: 0,
             usher_gone: false,
             exposed: 0,
@@ -310,8 +316,13 @@ impl Run {
  Finish=>("Я обещал проводить её домой.","Выход на улицу напротив кассы. Можно остаться ещё ненадолго.")
  }
     }
-    pub fn inventory(&self) -> [(&'static str, &'static str); 4] {
-        let mut a=[("Билет","Кинотеатр «Октябрь». 16 октября 1998 года. Зал № 3. Ряд 8. Место 8. На обороте моё имя, выведенное чужой рукой."),("",""),("",""),("","")];
+    pub fn valid_bag(&self) -> bool {
+        let mut o = self.order;
+        o.sort_unstable();
+        self.selected < 8 && o == default_order()
+    }
+    pub fn inventory(&self) -> [(&'static str, &'static str); 8] {
+        let mut a=[("Билет","Кинотеатр «Октябрь». 16 октября 1998 года. Зал № 3. Ряд 8. Место 8. На обороте моё имя, выведенное чужой рукой."),("",""),("",""),("",""),("",""),("",""),("",""),("","")];
         if self.stage >= Warn {
             a[0] = ("Два билета", "Один ряд, одно место, один сеанс. На моём билете одно отверстие. На билете А. Соколова дырки идут по краю, одна за другой.")
         }
@@ -345,7 +356,13 @@ impl Run {
                 "Наш единственный снимок. На обороте Алиса написала свой домашний номер.",
             )
         }
-        a
+        if self.zone() == 3 || self.stage >= Archive {
+            a[4] = (
+                "Луч",
+                "Фотовспышка. В служебном крыле нажми ЛКМ. Перезарядка занимает 2,6 секунды.",
+            )
+        }
+        self.order.map(|i| a[i])
     }
     pub fn clues(&self) -> Vec<&'static str> {
         let mut v = vec!["Кинотеатр «Октябрь». 16 октября 1998. Северин."];

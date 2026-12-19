@@ -89,9 +89,9 @@ impl Game {
             u.scale * if self.target.is_some() { 2.5 } else { 1.4 },
             tint(CREAM, 0.95),
         );
-        if self.pinned || self.bag > 0. {
+        if self.bag > 0. {
             for (i, (name, _)) in r.inventory().iter().enumerate() {
-                let x = 350. + i as f32 * 147.;
+                let x = 52. + i as f32 * 147.;
                 let sel = i == r.selected;
                 u.rect(x, 545., 138., 68., if sel { GOLD } else { 0x886652 }, 0.92);
                 u.rect(

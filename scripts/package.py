@@ -37,6 +37,9 @@ for path in ["README.md", "THIRD-PARTY.txt", "assets/ofl-oswald.txt",
     files[path] = Path(path)
 for png in Path("assets/tex").glob("*.png"):
     files[png.as_posix()] = png
+for model in Path("assets/models").rglob("*"):
+    if model.is_file() and model.suffix.lower() in {".md", ".glb", ".gltf", ".bin", ".png", ".jpg", ".jpeg"}:
+        files[model.as_posix()] = model
 for name, source in files.items():
     dest = folder / name
     dest.parent.mkdir(parents=True, exist_ok=True)

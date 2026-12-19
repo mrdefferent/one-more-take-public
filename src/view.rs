@@ -74,6 +74,7 @@ pub struct View {
     stub: Vec<Mesh>,
     seat: Vec<Mesh>,
     alice: Alice,
+    actor: (Option<crate::actor::Actor>, &'static str),
     mat: Material,
     prints: crate::prints::Prints,
     surfaces: crate::surfaces::Tiles,
@@ -164,6 +165,7 @@ impl View {
             usher: usher::Motion::default(),
             door: door_leaf(),
             alice: Alice::new(),
+            actor: crate::actor::Actor::alice(),
             mat,
             prints: crate::prints::Prints::new(),
             surfaces,
@@ -192,6 +194,12 @@ impl View {
         );
         target.texture.set_filter(FilterMode::Nearest);
         target
+    }
+    pub fn actor_status(&self) -> &'static str {
+        self.actor.1
+    }
+    pub fn reload(&mut self) {
+        self.actor = crate::actor::Actor::alice();
     }
     pub fn render(&mut self, r: &Run, f: Frame) {
         let t = f.time;
@@ -374,20 +382,22 @@ impl View {
             }
         }
         self.prints.room(wing, eye, f.flash, &f.visitors, t);
+        let visible = !wing && !f.title && (eye.z > -6.6 || f.open > 0.);
+        let worry = r.stage >= Stage::Warn && r.stage < Stage::Finish;
+        if visible {
+            if let Some(a) = &mut self.actor.0 {
+                a.draw(eye, t, f.talking, worry);
+            }
+        }
         gl_use_default_material();
-        if !wing && !f.title && (eye.z > -6.6 || f.open > 0.) {
-            self.alice.draw(
-                vec3(-1.6, 0., -3.45),
-                eye,
-                t,
-                f.talking,
-                r.stage >= Stage::Warn && r.stage < Stage::Finish,
-            );
+        if visible && self.actor.0.is_none() {
+            self.alice
+                .draw(vec3(-1.6, 0., -3.45), eye, t, f.talking, worry);
         }
         if playing {
             self.reel.project(f.exposure, f.reduced);
         }
-        if !f.title && r.haunt() && !r.usher_gone {
+        if !f.title && (f.grip.is_some() || (r.haunt() && !r.usher_gone)) {
             let p = f.danger.pos;
             let delta = vec3(p.x, 1.46, p.y) - eye;
             let d = delta.length();

@@ -236,3 +236,21 @@ fn caller_and_projection_do_not_reveal_the_pursuer() {
     assert_eq!(r.stage, Warn);
     assert_eq!(r.inventory()[0].0, "Два билета");
 }
+#[test]
+fn bag_permutation_survives_and_legacy_order_is_restored() {
+    let mut r = Run {
+        photo: true,
+        ..Default::default()
+    };
+    r.order.swap(3, 7);
+    r.selected = 7;
+    let mut value = serde_json::to_value(&r).unwrap();
+    let copy: Run = serde_json::from_value(value.clone()).unwrap();
+    assert!(copy.valid_bag());
+    assert_eq!(copy.inventory()[7].0, "Фото");
+    value.as_object_mut().unwrap().remove("order");
+    let mut old: Run = serde_json::from_value(value).unwrap();
+    assert_eq!(old.inventory()[3].0, "Фото");
+    old.order[7] = 1;
+    assert!(!old.valid_bag());
+}

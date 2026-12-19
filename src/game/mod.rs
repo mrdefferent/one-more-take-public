@@ -11,6 +11,7 @@ use crate::{
 use bevy_ecs::prelude::{Schedule, World};
 use macroquad::prelude::*;
 mod encounters;
+mod tools;
 pub use encounters::RELOAD;
 pub struct Game {
     pub events: encounters::Encounters,
@@ -28,7 +29,8 @@ pub struct Game {
     pub look: u8,
     /// The usher's grab, played out before the death screen.
     pub catch: Option<Grab>,
-    pub pinned: bool,
+    pub tools: tools::Tools,
+    before_test: Option<Run>,
     pub bag: f32,
     pub just_opened: bool,
     pub open: f32,
@@ -67,7 +69,7 @@ impl Game {
             run: Run::default(),
             page: Page::Title,
             prefs,
-            slots: FILES.map(|f| read::<Run>(f).filter(|r| r.selected < 4)),
+            slots: FILES.map(|f| read::<Run>(f).filter(|r| r.valid_bag())),
             world,
             schedule,
             puzzle: Puzzle::default(),
@@ -76,7 +78,8 @@ impl Game {
             look: film,
             events: Default::default(),
             catch: None,
-            pinned: false,
+            tools: Default::default(),
+            before_test: None,
             bag: 0.,
             just_opened: false,
             open: 0.,
@@ -117,7 +120,8 @@ impl Game {
         };
         self.door = self.open > 0.;
         self.height = 1.62;
-        self.pinned = false;
+        self.tools = Default::default();
+        self.before_test = None;
         self.bag = 0.;
         self.just_opened = false;
         self.scare = 0.;
@@ -146,6 +150,10 @@ impl Game {
         hunt::reset_at(&mut self.world, self.run.pos());
     }
     pub fn save(&mut self, slot: usize) {
+        if self.tools.sandbox {
+            self.toast = ("Тестовый режим · запись отключена", 2.);
+            return;
+        }
         if write(FILES[slot], &self.run) {
             self.slots[slot] = Some(self.run.clone());
             if slot != 0 {
@@ -278,7 +286,7 @@ impl Game {
             danger.chase = true;
             zoom = g.t > 0.28;
         }
-        if self.run.usher_gone {
+        if self.run.usher_gone && self.catch.is_none() {
             danger = Threat::default();
         }
         Frame {
@@ -433,13 +441,9 @@ impl Game {
             }
         }
         {
-            if is_key_pressed(KeyCode::Tab) {
-                self.pinned = !self.pinned;
-                self.bag = 0.
-            }
             let wheel = mouse_wheel().1;
             if wheel != 0. {
-                self.run.selected = (self.run.selected + if wheel > 0. { 3 } else { 1 }) % 4;
+                self.run.selected = (self.run.selected + if wheel > 0. { 7 } else { 1 }) % 8;
                 self.bag = 2.8
             }
             if is_key_pressed(KeyCode::F) && self.nook.is_none() {
@@ -447,17 +451,8 @@ impl Game {
                 self.audio.fx("light")
             }
             if is_mouse_button_pressed(MouseButton::Right) {
-                let (title, body) = self.run.inventory()[self.run.selected];
-                if !title.is_empty() {
-                    self.enter(if self.run.selected == 3 {
-                        Page::Photograph
-                    } else {
-                        Page::Note(title, body)
-                    });
-                    return;
-                } else {
-                    self.toast = ("Слот пуст", 1.5)
-                }
+                self.inspect();
+                return;
             }
         }
         if !changed {
@@ -477,7 +472,15 @@ impl Game {
         } else {
             2.30
         };
-        self.height += (if crouch { 1.04 } else { 1.62 } - self.height) * (dt * 10.).min(1.);
+        if self.tools.fly {
+            self.height = (self.height
+                + dt * 3.
+                    * (is_key_down(KeyCode::Space) as u8 as f32
+                        - is_key_down(KeyCode::LeftControl) as u8 as f32))
+                .clamp(0.2, 8.);
+        } else {
+            self.height += (if crouch { 1.04 } else { 1.62 } - self.height) * (dt * 10.).min(1.);
+        }
         let f = vec2(self.run.yaw.sin(), -self.run.yaw.cos());
         let held = |k| is_key_down(k) as u8 as f32;
         let dir = (f * (held(KeyCode::W) - held(KeyCode::S))
@@ -490,7 +493,10 @@ impl Game {
             for _ in 0..n {
                 for axis in [Vec2::X, Vec2::Y] {
                     let dst = p + axis * dir * dt * speed / n as f32;
-                    if !view::on_door(dst, self.open) && !blocks.iter().any(|s| s.hit(dst, 0.235)) {
+                    if self.tools.fly
+                        || !view::on_door(dst, self.open)
+                            && !blocks.iter().any(|s| s.hit(dst, 0.235))
+                    {
                         p = dst
                     }
                 }
@@ -610,12 +616,16 @@ impl Game {
                 }
             }
         }
+        if self.tools.rapid {
+            self.run.charge = 0.;
+        }
         self.encounter_tick(
             dt,
             blocks,
             !changed && is_mouse_button_pressed(MouseButton::Left),
         );
-        if self.run.haunt() && !self.run.usher_gone && self.events.stun <= 0. {
+        if self.run.haunt() && !self.run.usher_gone && self.events.stun <= 0. && !self.tools.freeze
+        {
             self.world.insert_resource(Sense {
                 player: self.run.pos(),
                 look: view.xz(),
@@ -653,7 +663,7 @@ impl Game {
                 let gain = (1. - dist / 14.).clamp(0., 1.) * if through_wall { 0.47 } else { 1. };
                 self.audio.footfall(offset.dot(f.perp()) > 0., gain);
             }
-            if threat.caught {
+            if threat.caught && !self.tools.god {
                 let face = threat.pos;
                 self.catch = Some(Grab::new(self.eye(), view, face));
                 self.audio.hush_all();

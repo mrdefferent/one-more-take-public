@@ -1,7 +1,23 @@
 use super::*;
 
-const RANGE: f32 = 6.;
-pub const RELOAD: f32 = 2.6;
+// Shared firing parameters, independent of the equipped item's sprite.
+struct Weapon {
+    range: f32,
+    cone_cos: f32,
+    recharge: f32,
+    stun: f32,
+    damage: u8,
+    sound: &'static str,
+}
+const FLASH: Weapon = Weapon {
+    range: 6.,
+    cone_cos: 0.85,
+    recharge: 2.6,
+    stun: 1.7,
+    damage: 1,
+    sound: "photo",
+};
+pub const RELOAD: f32 = FLASH.recharge;
 const PLACES: [Vec2; 2] = [vec2(40., -7.), vec2(49., -18.)];
 #[derive(Default)]
 pub struct Encounters {
@@ -19,8 +35,8 @@ fn clear(a: Vec2, b: Vec2, blocks: &[Block]) -> bool {
 }
 fn in_beam(eye: Vec3, dir: Vec3, pos: Vec2, blocks: &[Block]) -> bool {
     let delta = vec3(pos.x, 1.44, pos.y) - eye;
-    delta.length() <= RANGE
-        && dir.dot(delta.normalize_or_zero()) > 0.85
+    delta.length() <= FLASH.range
+        && dir.dot(delta.normalize_or_zero()) > FLASH.cone_cos
         && clear(eye.xz(), pos, blocks)
 }
 impl Encounters {
@@ -43,8 +59,8 @@ impl Encounters {
             }
         }
         if r.haunt() && !r.usher_gone && in_beam(eye, dir, enemy, blocks) {
-            r.usher_hits = r.usher_hits.saturating_add(1);
-            self.stun = 1.7;
+            r.usher_hits = r.usher_hits.saturating_add(FLASH.damage);
+            self.stun = FLASH.stun;
             if r.usher_hits >= 3 {
                 r.usher_gone = true;
                 return "Плёнка осыпалась.";
@@ -79,7 +95,7 @@ impl Game {
         }
         if fire && r.charge <= 0. {
             let result = e.shoot(r, eye, dir, enemy, blocks);
-            self.audio.fx("photo");
+            self.audio.fx(FLASH.sound);
             if !result.is_empty() {
                 self.audio.fx("cut");
                 self.toast = (result, 1.2);
@@ -108,7 +124,7 @@ impl Game {
                 self.audio.fx("punch");
             }
         }
-        if e.grace > 0. || r.stage < Stage::Board || r.stage > Stage::Escape {
+        if self.tools.freeze || e.grace > 0. || r.stage < Stage::Board || r.stage > Stage::Escape {
             return;
         }
         for (i, anchor) in PLACES.into_iter().enumerate() {
@@ -152,7 +168,7 @@ impl Game {
                     e.visitors[i] = Some(next);
                 }
             }
-            if distance < 0.92 && e.exposure[i] > 1.35 {
+            if !self.tools.god && distance < 0.92 && e.exposure[i] > 1.35 {
                 // A print burns out on touch, discharging the flash and drawing the usher.
                 e.visitors[i] = None;
                 r.exposed |= 1 << i;

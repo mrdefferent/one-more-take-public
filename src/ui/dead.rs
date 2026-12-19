@@ -12,6 +12,10 @@ impl Game {
             CREAM,
         );
         if u.btn(429., 353., 422., 58., "От последней отметки") {
+            if let Some(r) = self.before_test_run() {
+                self.begin(r);
+                return;
+            }
             let mut r = self.slots[0].clone().unwrap_or_else(|| self.run.clone());
             r.deaths = self.run.deaths + 1;
             r.seconds = self.run.seconds;
