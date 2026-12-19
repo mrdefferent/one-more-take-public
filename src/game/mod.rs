@@ -290,6 +290,7 @@ impl Game {
             danger = Threat::default();
         }
         Frame {
+            double: self.events.double,
             visitors: self.events.visitors,
             flash: if self.prefs.reduced {
                 0.
@@ -570,9 +571,22 @@ impl Game {
                     _ => {
                         let stage = self.run.stage;
                         let area = self.run.zone();
-                        let state = (self.run.seats, self.run.poster, self.run.tea, self.run.log);
+                        let state = (
+                            self.run.seats,
+                            self.run.poster,
+                            self.run.tea,
+                            self.run.log,
+                            self.run.kit,
+                        );
                         let p = self.run.interact(id);
-                        if state != (self.run.seats, self.run.poster, self.run.tea, self.run.log)
+                        if state
+                            != (
+                                self.run.seats,
+                                self.run.poster,
+                                self.run.tea,
+                                self.run.log,
+                                self.run.kit,
+                            )
                             && stage == self.run.stage
                         {
                             self.save(0);
@@ -624,6 +638,9 @@ impl Game {
             blocks,
             !changed && is_mouse_button_pressed(MouseButton::Left),
         );
+        if self.run.kit.hp == 0 {
+            return;
+        }
         if self.run.haunt() && !self.run.usher_gone && self.events.stun <= 0. && !self.tools.freeze
         {
             self.world.insert_resource(Sense {
@@ -631,7 +648,7 @@ impl Game {
                 look: view.xz(),
                 dt,
                 active: true,
-                noise: if self.events.jolt > 0. {
+                noise: if self.events.jolt > 0. || self.events.flash > 0. {
                     15.
                 } else if delta == 0. {
                     0.
@@ -664,6 +681,16 @@ impl Game {
                 self.audio.footfall(offset.dot(f.perp()) > 0., gain);
             }
             if threat.caught && !self.tools.god {
+                self.run.kit.hp = self.run.kit.hp.saturating_sub(65);
+                if self.run.kit.hp > 0 {
+                    self.audio.fx("crack");
+                    self.events.jolt = 0.48;
+                    self.events.stun = 3.;
+                    self.events.grace = 3.;
+                    hunt::reset_at(&mut self.world, self.run.pos());
+                    self.chase = false;
+                    return;
+                }
                 let face = threat.pos;
                 self.catch = Some(Grab::new(self.eye(), view, face));
                 self.audio.hush_all();

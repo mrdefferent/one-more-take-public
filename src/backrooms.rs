@@ -278,6 +278,21 @@ fn desk(b: &mut Builder, x: f32, z: f32, w: f32) {
     b.mat(Mat::Wood).box3(x, 0.827, z, w, 0.089, 0.82, WOOD);
     b.mat(Mat::Wood)
         .box3(x, 0.879, z, w - 0.024, 0.016, 0.796, WOOD);
+    for side in [-1., 1.] {
+        let edge = x + side * w * 0.45;
+        b.mat(Mat::Metal)
+            .rail(edge, 0.12, z - 0.32, edge, 0.12, z + 0.32, 0.023, STEEL);
+        b.mat(Mat::Metal).rail(
+            edge,
+            0.34,
+            z - 0.32,
+            edge - side * 0.3,
+            0.78,
+            z - 0.32,
+            0.017,
+            IRON,
+        );
+    }
     // Drawer and folded iron pull stay inside the desk collision footprint.
     b.mat(Mat::Wood)
         .box3(x, 0.701, z + 0.34, w * 0.56, 0.143, 0.065, WOOD);
@@ -444,6 +459,27 @@ fn shelves(b: &mut Builder, x: f32, z: f32, reels: bool) {
 fn archive(b: &mut Builder) {
     lamp(b, 51.9, -3.2, 0xffd49b, 6.);
     desk(b, 52., -4.46, 3.66);
+    // First-aid bottle, cardboard index box, divider cards and a pencil.
+    b.cyl(51.4, 0.975, -4.28, 0.054, 0.176, 0x57281a);
+    b.mat(Mat::Paper)
+        .cyl(51.4, 0.97, -4.28, 0.055, 0.081, PAPER);
+    b.cyl(51.4, 1.082, -4.28, 0.031, 0.04, BLACK);
+    b.box3(51.4, 0.97, -4.222, 0.031, 0.009, 0.005, RED);
+    b.box3(51.4, 0.97, -4.222, 0.009, 0.031, 0.005, RED);
+    b.mat(Mat::Wood)
+        .box3(50.82, 0.984, -4.48, 0.49, 0.19, 0.42, WOOD);
+    for i in 0..10 {
+        b.mat(Mat::Paper).box3(
+            50.82,
+            1.094,
+            -4.63 + i as f32 * 0.032,
+            0.431,
+            if i % 3 == 0 { 0.1 } else { 0.055 },
+            0.012,
+            PAPER,
+        );
+    }
+    b.rail(52.46, 0.901, -4.29, 52.56, 0.901, -4.51, 0.009, RED);
     b.box3(52., 0.907, -4.45, 0.74, 0.046, 0.47, BLACK);
     for x in [51.83, 52.17] {
         b.mat(Mat::Paper)

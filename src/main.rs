@@ -7,6 +7,7 @@ mod foyer;
 mod game;
 mod hall;
 mod hunt;
+mod kit;
 mod negative;
 mod perf;
 mod prints;

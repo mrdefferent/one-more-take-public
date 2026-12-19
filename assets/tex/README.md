@@ -21,3 +21,12 @@
 | concrete.png | Бетон | 2,7 |
 | paper.png | Бумага | 0,24 |
 | stain.png | Пятно или трещина с прозрачными краями | По размеру декали |
+
+## Материалы версии 0.5.0
+
+Использованы карты цвета CC0, приведённые к нейтральному тону и размеру 512×512.
+
+- [Wood049, ambientCG](https://ambientcg.com/view?id=Wood049) — wood.png
+- [Blue Plaster Weathered, Poly Haven](https://polyhaven.com/a/blue_plaster_weathered) — plaster.png
+- [Denim Fabric, Poly Haven](https://polyhaven.com/a/denim_fabric) — fabric.png
+- [Concrete Floor Worn 001, Poly Haven](https://polyhaven.com/a/concrete_floor_worn_001) — concrete.png

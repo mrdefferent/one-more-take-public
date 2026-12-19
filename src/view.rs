@@ -99,6 +99,7 @@ pub struct Frame {
     pub film: u8,
     /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
     pub quality: u8,
+    pub double: bool,
     pub visitors: [Option<Vec2>; 2],
     pub flash: f32,
     pub grip: Option<f32>,
@@ -306,6 +307,8 @@ impl View {
                 if r.stage == Stage::Mic { 1. } else { 0. },
             ),
         );
+        let [a, b] = f.visitors.map(|v| v.unwrap_or(vec2(-80., 0.)));
+        self.mat.set_uniform("Guests", vec4(a.x, a.y, b.x, b.y));
         self.mat.set_uniform("Eye", eye.extend(flicker));
         self.mat
             .set_uniform("Beam", dir.extend(if !f.title && r.lamp { 1. } else { 0. }));
@@ -381,7 +384,7 @@ impl View {
                 }
             }
         }
-        self.prints.room(wing, eye, f.flash, &f.visitors, t);
+        self.prints.room(wing, eye);
         let visible = !wing && !f.title && (eye.z > -6.6 || f.open > 0.);
         let worry = r.stage >= Stage::Warn && r.stage < Stage::Finish;
         if visible {
@@ -389,10 +392,20 @@ impl View {
                 a.draw(eye, t, f.talking, worry);
             }
         }
-        gl_use_default_material();
         if visible && self.actor.0.is_none() {
             self.alice
                 .draw(vec3(-1.6, 0., -3.45), eye, t, f.talking, worry);
+        }
+        gl_use_default_material();
+        if wing && !f.title {
+            for (i, p) in f.visitors.iter().enumerate() {
+                if let Some(p) = p {
+                    usher::visitor(i, *p, eye, t, if r.lamp { 0.83 } else { 0.38 } + f.flash);
+                }
+            }
+            if f.double {
+                self.alice.draw(vec3(40., 0., -7.), eye, t, false, true);
+            }
         }
         if playing {
             self.reel.project(f.exposure, f.reduced);
@@ -410,7 +423,11 @@ impl View {
             let light = (0.19 * (1. - d / 10.).clamp(0., 1.) + beam).min(1.);
             self.usher.grab(f.grip);
             let light = if f.grip.is_some() {
-                0.35 + 0.65 * f.grip.unwrap_or_default().min(0.64) * 1.56
+                if f.reduced {
+                    0.71
+                } else {
+                    0.13 + 0.87 * ((f.grip.unwrap_or_default() - 0.49) * 5.).clamp(0., 1.)
+                }
             } else if f.peek {
                 light.max(0.52)
             } else {
@@ -420,6 +437,24 @@ impl View {
                 .draw(vec3(p.x, 0., p.y), f.danger.yaw, t, f.danger.chase, light);
         } else {
             self.usher = usher::Motion::default();
+        }
+        if wing
+            && detail
+            && !f.reduced
+            && r.stage >= Stage::Tape
+            && eye.distance(vec3(28., 1.5, -15.)) < 7.
+        {
+            for x in [27.637, 28.363] {
+                for j in 0..3 {
+                    let a = t * 2.8 + j as f32 * 2.094;
+                    draw_sphere(
+                        vec3(x + a.cos() * 0.179, 1.535 + a.sin() * 0.179, -15.153),
+                        0.019,
+                        None,
+                        Color::from_hex(0x837357),
+                    );
+                }
+            }
         }
         if detail && !f.reduced && r.lamp {
             for i in 0..60 {
@@ -456,6 +491,9 @@ impl View {
                     Color::new(1., 0.86, 0.65, 0.37),
                 )
             }
+        }
+        if wing && !f.title && !f.peek && !f.zoom && f.grip.is_none() {
+            usher::hands(r, eye, dir, t, f.reduced);
         }
         if f.quality > 0 {
             let size = vec2(self.glow.texture.width(), self.glow.texture.height());

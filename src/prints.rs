@@ -1,6 +1,6 @@
 //! A single textured face for printed details. Depth testing is shared with the room.
 use macroquad::prelude::*;
-pub struct Prints([Texture2D; 8]);
+pub struct Prints([Texture2D; 6]);
 impl Prints {
     pub fn new() -> Self {
         macro_rules! image {
@@ -16,8 +16,6 @@ impl Prints {
                 image!("dial"),
                 image!("staff0"),
                 image!("staff1"),
-                image!("visitor0"),
-                image!("visitor1"),
             ]
             .map(|bytes| {
                 let t = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
@@ -44,7 +42,7 @@ impl Prints {
             texture: Some(self.0[id].clone()),
         });
     }
-    pub fn room(&self, wing: bool, eye: Vec3, flash: f32, figures: &[Option<Vec2>; 2], time: f32) {
+    pub fn room(&self, wing: bool, eye: Vec3) {
         if !wing {
             if eye.z < -5. {
                 self.face(
@@ -95,20 +93,6 @@ impl Prints {
                         0.76,
                     );
                 }
-            }
-        }
-        for (i, pos) in figures.iter().enumerate() {
-            if let Some(p) = pos {
-                let side = (*p - eye.xz()).normalize_or_zero().perp();
-                let height = if i == 0 { 2.08 } else { 1.78 };
-                let drift = (time * 3.7).sin() * 0.028;
-                self.face(
-                    6 + i,
-                    vec3(p.x, height * 0.5 + drift, p.y),
-                    vec3(side.x, 0., side.y) * height * 0.514,
-                    Vec3::Y * height,
-                    0.73 + flash,
-                );
             }
         }
     }

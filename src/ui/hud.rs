@@ -21,28 +21,36 @@ impl Game {
             return;
         }
         if r.zone() == 3 {
-            let k = u.scale;
-            let y = 589. + r.charge * 13.;
-            draw_texture_ex(
-                &u.flash,
-                u.o.x + 1001. * k,
-                u.o.y + y * k,
-                Color::from_hex(0xaba9a6),
-                DrawTextureParams {
-                    dest_size: Some(vec2(284., 167.) * k),
-                    ..Default::default()
-                },
+            let status = if r.kit.heavy {
+                format!(
+                    "2   РПГ-7     × {}    {}",
+                    r.kit.rockets,
+                    if !r.kit.loaded && r.kit.rockets > 0 {
+                        "R  зарядить"
+                    } else {
+                        ""
+                    }
+                )
+            } else {
+                "1   ПУПУЕ    /    ЛКМ".to_string()
+            };
+            u.rect(30., 639., 275., 59., 0x09060a, 0.69);
+            u.txt(
+                43.,
+                646.,
+                &format!("{}   ·   {}", r.kit.hp, status),
+                19.,
+                CREAM,
             );
-            let c = if r.charge > 0. { 0xa74e32 } else { 0x89bb8a };
+            u.rect(43., 680., 2.45 * r.kit.hp as f32, 4., 0xc05038, 1.);
             u.rect(
-                1101.,
-                628. + r.charge * 13.,
-                49. * (1. - r.charge / crate::game::RELOAD).clamp(0., 1.),
-                4.,
-                c,
+                43.,
+                688.,
+                245. * (1. - r.charge / crate::game::RELOAD).clamp(0., 1.),
+                2.,
+                GOLD,
                 1.,
             );
-            u.txt(1037., 664., "ЛКМ   /   Вспышка", 18., CREAM);
             if self.events.jolt > 0. && !self.prefs.reduced {
                 let a = (self.events.jolt * 5.).min(1.);
                 let w = screen_height() * (1.2 - self.events.jolt);

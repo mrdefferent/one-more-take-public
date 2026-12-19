@@ -101,3 +101,5 @@ fold_left, drag_left, fold_right, drag_right
 SignatureSoundsOrg — Rain_Hitting_Window_9
 https://freesound.org/people/SignatureSoundsOrg/sounds/869851/
 rain
+
+PUPUE — assets/pupue.wav. Фрагмент 0,206–0,813 с из предоставленного автором проекта видео PUPUE!😮.mp4. Музыка в конце исключена. Лицензия CC0 остальных записей на этот фрагмент не распространяется.

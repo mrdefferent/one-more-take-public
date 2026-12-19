@@ -462,6 +462,19 @@ fn projector(b: &mut Builder) {
         .cyl(x - 0.087, 0.308, z + 0.21, 0.30, 0.119, STEEL);
     b.cyl(x - 0.087, 0.38, z + 0.21, 0.32, 0.043, 0xbcb5aa);
     b.cyl(x - 0.084, 0.443, z + 0.21, 0.28, 0.078, 0x606960);
+    // Splicing tape and a grease pencil on the projector trolley.
+    b.cyl(x - 0.399, 0.964, z + 0.39, 0.087, 0.04, 0xba9f6d);
+    b.cyl(x - 0.399, 0.986, z + 0.39, 0.049, 0.004, WOOD);
+    b.rail(
+        x - 0.42,
+        0.953,
+        z - 0.3,
+        x - 0.36,
+        0.953,
+        z + 0.09,
+        0.009,
+        0xb34430,
+    );
     b.box3(x, 0.972, z, 0.56, 0.071, 0.94, BLACK);
     b.box3(x, 1.194, z, 0.485, 0.411, 0.81, 0x64716b);
     b.box3(x, 1.402, z, 0.52, 0.04, 0.86, DARK);

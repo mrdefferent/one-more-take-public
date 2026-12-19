@@ -17,6 +17,7 @@ impl Game {
                 return;
             }
             let mut r = self.slots[0].clone().unwrap_or_else(|| self.run.clone());
+            r.kit.hp = r.kit.hp.max(65);
             r.deaths = self.run.deaths + 1;
             r.seconds = self.run.seconds;
             r.lamp = false;

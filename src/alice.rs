@@ -67,9 +67,9 @@ impl Alice {
                 vertices.push(Vertex {
                     position,
                     uv,
-                    color: [r, g, b, 255],
+                    color: [r, g, b, 253],
                     // Scene shader reads RGB irradiance. Vertex tint already includes shading.
-                    normal: vec4(0.96, 0.92, 0.90, 0.0),
+                    normal: vec4(0.99, 0.97, 0.95, 0.0),
                 });
                 local.push((position, uv));
             }
@@ -110,11 +110,11 @@ impl Alice {
             0.064 + 0.024 * (t * 1.44).cos()
         };
         let nod = if speaking {
-            0.027 * (t * 9.0).sin()
+            0.024 * (t * 7.0).sin() + 0.038 * (t * 2.31).sin()
         } else {
             0.0
         };
-        let turn = yaw * 0.72 + 0.045 + 0.018 * (t * 0.81).sin();
+        let turn = yaw * 0.72 + 0.045 + 0.032 * (t * 0.81).sin() + 0.018 * (t * 2.3).cos();
         let nod = pitch + 0.020 * breath + nod;
         let head = torso
             * Mat4::from_translation(vec3(
@@ -129,7 +129,9 @@ impl Alice {
         let poses = [body, torso, head, ponytail(torso, head, turn, nod, sway)];
 
         // Atlas rows are the three eyelid poses for each mood, columns the lips.
-        let blink = 2usize.saturating_sub((((t % 3.78) - 2.42).abs() * 23.0) as usize);
+        let blink = 2usize.saturating_sub(
+            ((((t + 0.31 * (t * 0.84).sin()) % 3.78) - 2.42).abs() * 23.0) as usize,
+        );
         let mouth = usize::from(speaking && (t * 9.18).sin().abs() > 0.49);
         let row = blink + 3 * usize::from(worried);
         let frame = row * 2 + mouth;

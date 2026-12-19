@@ -124,8 +124,17 @@ pub(super) fn chase() -> Clip {
 }
 
 pub(super) fn foley(key: &str, len: f32) -> Clip {
+    if key == "pupue" {
+        return decode(include_bytes!("../../assets/pupue.wav")).expect("PUPUE PCM");
+    }
     let mut c = Clip::new(len);
     match key {
+        "boom" => {
+            c.noise(0., 0.21, 2900., 0.54, 0.);
+            c.noise(0.03, 1.22, 175., 0.64, 0.);
+            c.resonate(0., 0.91, (138., 32.), 0.56, 0.);
+            c.noise(0.21, 0.63, 680., 0.18, -0.42);
+        }
         "boot_left" | "boot_right" => {
             let p = if key == "boot_left" { -0.78 } else { 0.78 };
             c.noise(0., 0.24, 340., 0.34, p);

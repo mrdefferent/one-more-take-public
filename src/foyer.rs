@@ -349,8 +349,10 @@ fn staff_door(b: &mut Builder, f: Face) {
 fn kiosk(b: &mut Builder) {
     let f = Face::front(-1.6, -2.32);
     b.block(-1.6, -3.6, 4.14, 2.65);
-    b.box3(-1.6, 0.499, -2.61, 4.04, 0.998, 0.58, WALNUT);
-    b.box3(-1.6, 1.03, -2.61, 4.22, 0.116, 0.78, TRIM);
+    b.mat(Mat::Wood)
+        .box3(-1.6, 0.499, -2.61, 4.04, 0.998, 0.58, WALNUT);
+    b.mat(Mat::Wood)
+        .box3(-1.6, 1.03, -2.61, 4.22, 0.116, 0.78, TRIM);
     f.slab(b, 0., 0.11, 0.055, 4.17, 0.2, 0.136, DARK);
     f.slab(b, 0., 0.933, 0.066, 4.11, 0.067, 0.112, BRASS);
     for i in -5..=5 {

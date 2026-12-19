@@ -280,6 +280,16 @@ impl Game {
                 }
                 if is_mouse_button_released(MouseButton::Left) {
                     if let Some(from) = self.tools.drag.take() {
+                        if self
+                            .run
+                            .kit
+                            .combine(self.run.order[from], self.run.order[i])
+                        {
+                            self.run.selected =
+                                self.run.order.iter().position(|&id| id == 6).unwrap_or(0);
+                            self.audio.fx("paper");
+                            return;
+                        }
                         self.run.order.swap(from, i);
                         self.run.selected = i;
                     }
@@ -308,11 +318,25 @@ impl Game {
             25.,
             GOLD,
         );
-        u.wrap(198., 467., 868., desc, 21., CREAM);
+        let id = self.run.order[self.run.selected];
+        if !name.is_empty() {
+            if is_key_pressed(KeyCode::E) && self.run.kit.equip(id) {
+                self.tools.bag = false;
+                self.audio.fx("cut");
+                return;
+            }
+            crate::usher::preview(
+                id,
+                u.o + vec2(972., 489.) * u.scale,
+                u.scale,
+                get_time() as f32 + u.mouse.x * 0.006,
+            );
+        }
+        u.wrap(198., 467., 643., desc, 21., CREAM);
         u.txt(
             198.,
             554.,
-            "ЛКМ   Выбрать и перетащить                  ПКМ   Осмотреть",
+            "ЛКМ   Перенести / соединить         ПКМ   Осмотреть         E   Взять оружие / лечиться",
             20.,
             FADE,
         );

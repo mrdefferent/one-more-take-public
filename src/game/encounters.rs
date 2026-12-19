@@ -15,12 +15,13 @@ const FLASH: Weapon = Weapon {
     recharge: 2.6,
     stun: 1.7,
     damage: 1,
-    sound: "photo",
+    sound: "pupue",
 };
 pub const RELOAD: f32 = FLASH.recharge;
 const PLACES: [Vec2; 2] = [vec2(40., -7.), vec2(49., -18.)];
 #[derive(Default)]
 pub struct Encounters {
+    pub double: bool,
     pub visitors: [Option<Vec2>; 2],
     pub flash: f32,
     pub jolt: f32,
@@ -48,18 +49,35 @@ impl Encounters {
         enemy: Vec2,
         blocks: &[Block],
     ) -> &'static str {
-        r.charge = RELOAD;
+        let heavy = r.kit.heavy;
+        if heavy {
+            r.kit.rockets -= 1;
+            r.kit.loaded = false;
+        }
+        let aim = |p: Vec2| {
+            if heavy {
+                let delta = vec3(p.x, 1.3, p.y) - eye;
+                delta.length() < 15.
+                    && delta.normalize_or_zero().dot(dir) > 0.92
+                    && clear(eye.xz(), p, blocks)
+            } else {
+                in_beam(eye, dir, p, blocks)
+            }
+        };
+        r.charge = if heavy { 0.62 } else { RELOAD };
         self.flash = 0.16;
         let mut hit = false;
         for (i, p) in self.visitors.iter_mut().enumerate() {
-            if p.is_some_and(|pos| in_beam(eye, dir, pos, blocks)) {
+            if p.is_some_and(aim) {
                 *p = None;
                 r.exposed |= 1 << i;
                 hit = true;
             }
         }
-        if r.haunt() && !r.usher_gone && in_beam(eye, dir, enemy, blocks) {
-            r.usher_hits = r.usher_hits.saturating_add(FLASH.damage);
+        if r.haunt() && !r.usher_gone && aim(enemy) {
+            r.usher_hits = r
+                .usher_hits
+                .saturating_add(if heavy { 3 } else { FLASH.damage });
             self.stun = FLASH.stun;
             if r.usher_hits >= 3 {
                 r.usher_gone = true;
@@ -89,13 +107,40 @@ impl Game {
         e.grace = (e.grace - dt).max(0.);
         e.cooldown = (e.cooldown - dt).max(0.);
         if r.zone() != 3 || self.nook.is_some() {
+            e.double = false;
             e.visitors = [None; 2];
             e.exposure = [0.; 2];
             return;
         }
+        if is_key_pressed(KeyCode::Key1) {
+            r.kit.heavy = false;
+        }
+        if is_key_pressed(KeyCode::Key2) {
+            r.kit.heavy = true;
+        }
+        if self.tools.rapid {
+            r.kit.rockets = 2;
+            r.kit.loaded = true;
+        }
+        if r.charge <= 0. && is_key_pressed(KeyCode::R) && r.kit.reload() {
+            r.charge = 1.5;
+            self.audio.fx("cut");
+        }
         if fire && r.charge <= 0. {
+            if r.kit.heavy && (!r.kit.loaded || r.kit.rockets == 0) {
+                self.toast = (
+                    if r.kit.rockets == 0 {
+                        "Нет зарядов. 1 — Пупуе"
+                    } else {
+                        "R — перезарядить"
+                    },
+                    1.,
+                );
+                return;
+            }
             let result = e.shoot(r, eye, dir, enemy, blocks);
-            self.audio.fx(FLASH.sound);
+            self.audio
+                .fx(if r.kit.heavy { "boom" } else { FLASH.sound });
             if !result.is_empty() {
                 self.audio.fx("cut");
                 self.toast = (result, 1.2);
@@ -127,6 +172,28 @@ impl Game {
         if self.tools.freeze || e.grace > 0. || r.stage < Stage::Board || r.stage > Stage::Escape {
             return;
         }
+        let twin = vec2(40., -7.);
+        if !r.kit.double_seen && r.exposed & 1 != 0 && !self.chase && clear(player, twin, blocks) {
+            let dist = player.distance(twin);
+            if (3.8..7.).contains(&dist) && dir.xz().dot((twin - player).normalize_or_zero()) > 0.82
+            {
+                e.double = true;
+            } else if e.double {
+                r.kit.double_seen = true;
+                e.double = false;
+                self.audio.local(
+                    if (twin - player).dot(dir.xz().perp()) > 0. {
+                        "drag_right"
+                    } else {
+                        "drag_left"
+                    },
+                    0.62,
+                );
+                e.cooldown = 6.;
+            }
+        } else {
+            e.double = false;
+        }
         for (i, anchor) in PLACES.into_iter().enumerate() {
             if r.exposed & (1 << i) != 0 {
                 continue;
@@ -152,7 +219,7 @@ impl Game {
                     if right { "drag_right" } else { "drag_left" },
                     1. - distance / 12.,
                 );
-                self.toast = ("ЛКМ   /   Засветить силуэт", 2.2);
+                self.toast = ("ЛКМ   /   Огонь", 2.2);
                 e.visitors[i] = Some(p);
             }
             e.exposure[i] += dt;
@@ -161,7 +228,12 @@ impl Game {
                 .normalize_or_zero()
                 .dot((p - player).normalize_or_zero())
                 > 0.76;
-            let speed = if visible { 0.71 } else { 1.52 };
+            let speed = match i {
+                0 if visible => 0.,
+                0 => 2.34,
+                _ if (e.exposure[i] % 2.4) < 0.68 => 3.1,
+                _ => 0.39,
+            };
             if e.exposure[i] > 1.35 {
                 let next = p + (player - p).normalize_or_zero() * dt * speed;
                 if !blocks.iter().any(|b| b.hit(next, 0.12)) {
@@ -172,6 +244,12 @@ impl Game {
                 // A print burns out on touch, discharging the flash and drawing the usher.
                 e.visitors[i] = None;
                 r.exposed |= 1 << i;
+                r.kit.hp = r.kit.hp.saturating_sub(35);
+                if r.kit.hp == 0 {
+                    self.page = Page::Dead;
+                    self.audio.fx("shock");
+                    return;
+                }
                 r.charge = RELOAD;
                 e.jolt = 0.48;
                 self.audio.fx("rasp");

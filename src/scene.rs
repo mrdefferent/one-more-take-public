@@ -378,8 +378,14 @@ pub fn material() -> Material {
       varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail,Guests;
       uniform sampler2D Texture;
+      float contact(vec2 center){
+         vec2 q=pos.xz-center;
+         vec2 axis=normalize(center-Eye.xz+vec2(.0001));
+         float along=clamp(dot(q,axis),0.,1.8);
+         return (1.-smoothstep(.08,.52+along*.22,length(q-axis*along)))*(1.-along*.46);
+      }
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
         p+=dot(p,p.yxz+33.33);
@@ -460,6 +466,13 @@ pub fn material() -> Material {
 #endif
 
         light+=vec3(1.,.943,.806)*lamp*1.07/(1.+.043*d*d);
+        // The built-in actor has warm baked vertex tint and atlas UVs.
+        if(abs(id-253.)<.25){
+            float side=smoothstep(-1.88,-1.23,pos.x);
+            float hair=1.-smoothstep(.09,.32,base.r);
+            light=mix(vec3(1.03,.99,.94),vec3(.87,.93,1.02),side)+vec3(.27,.21,.17)*lamp;
+            light+=vec3(.16,.12,.17)*hair*side*smoothstep(1.35,1.65,pos.y);
+        }
         vec3 paint=base*albedo;
         float grain=(hash(floor(pos*79.))-.5)*.035;
         vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
@@ -482,6 +495,14 @@ pub fn material() -> Material {
             }
         }
         result+=paint*vec3(.92,.97,1.)*Detail.w*3.6/(1.+.16*d*d);
+        if(Detail.x>.5 && pos.y<.14 && baked.w<.5){
+           float occlusion=max(contact(Guests.xy),contact(Guests.zw));
+           occlusion=max(occlusion,contact(Shadow.xy));
+           if(pos.x<20.) occlusion=max(occlusion,contact(vec2(-1.6,-3.45)));
+           float wet=smoothstep(.22,.85,albedo.r)*pow(1.-abs(ray.y/d),3.);
+           result+=vec3(.035,.047,.055)*wet*lamp;
+           result*=1.-.68*occlusion*(1.-smoothstep(.03,.14,pos.y));
+        }
         // Soft shoulder preserves detail on the backlit editing table.
         vec3 over=max(result-.71,vec3(0.));
         result-=over-over/(1.+3.45*over);
@@ -497,7 +518,7 @@ pub fn material() -> Material {
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
-            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail"]
+            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail","Guests"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
         },

@@ -1,7 +1,7 @@
 use super::*;
 // Cue offsets in seconds from the start of the capture animation.
-const CRACK: f32 = 0.65;
-const RASP: f32 = 0.72;
+const CRACK: f32 = 0.55;
+const RASP: f32 = 0.63;
 const SILENCE: f32 = 2.55;
 const END: f32 = 3.5;
 impl Game {
@@ -59,7 +59,7 @@ impl Grab {
     }
     /// 0 -> 1, slow start and a violent finish.
     fn lunge(&self) -> f32 {
-        let u = ((self.t - 0.48) / 0.21).clamp(0., 1.);
+        let u = ((self.t - 0.41) / 0.16).clamp(0., 1.);
         u * u * u
     }
     /// Screen blackness, 0 -> 1 between 1.0 s and 2.0 s.
@@ -68,7 +68,7 @@ impl Grab {
     }
     /// How far the hands have closed in, 0 -> 1.
     pub fn hands(&self) -> f32 {
-        ((self.t - 0.48) / 0.31).clamp(0., 1.)
+        ((self.t - 0.37) / 0.24).clamp(0., 1.)
     }
     /// Camera eye, view direction, and the usher's position and yaw.
     pub fn view(&self, reduced: bool) -> (Vec3, Vec3, Vec2, f32) {
@@ -84,7 +84,7 @@ impl Grab {
         let off = self.eye.xz() - pos;
         let mut eye = self.eye;
         if !reduced {
-            let k = 0.008 * (1. - ((self.t - 0.69).abs() * 8.).min(1.));
+            let k = 0.008 * (1. - ((self.t - 0.56).abs() * 8.).min(1.));
             eye += vec3(
                 (self.t * 61.).sin(),
                 (self.t * 53.).cos(),

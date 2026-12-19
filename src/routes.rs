@@ -254,3 +254,28 @@ fn bag_permutation_survives_and_legacy_order_is_restored() {
     old.order[7] = 1;
     assert!(!old.valid_bag());
 }
+
+#[test]
+fn hidden_track_survives_reload_without_replacing_main_quest() {
+    let mut r = Run {
+        stage: Archive,
+        radio: true,
+        photo: true,
+        ..Run::default()
+    };
+    for (i, id) in [S::Ledger, S::Radio, S::S14, S::Call, S::Lens, S::Photo]
+        .into_iter()
+        .enumerate()
+    {
+        r.interact(id);
+        r = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(r.kit.trail as usize, i + 1);
+        assert_eq!(r.stage, Board);
+    }
+    assert!(matches!(r.interact(S::Fuse), Page::Puzzle(D::Fuse)));
+    let mut legacy = serde_json::to_value(r).unwrap();
+    legacy.as_object_mut().unwrap().remove("kit");
+    let old: Run = serde_json::from_value(legacy).unwrap();
+    assert_eq!(old.kit.hp, 100);
+    assert_eq!(old.kit.rockets, 2);
+}

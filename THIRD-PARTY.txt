@@ -21557,3 +21557,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+0.5.0 game assets
+CC0 photo materials from ambientCG and Poly Haven. See assets/tex/README.md for sources and transformations.
+PUPUE voice clip supplied for this project. See assets/sfx/CREDITS.txt (CREDITS.txt in the distribution). No separate redistribution licence specified.

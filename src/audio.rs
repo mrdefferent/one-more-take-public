@@ -211,6 +211,8 @@ const EFFECTS: &[(&str, f32)] = &[
     ("heartbeat", 0.58),
     ("shock", 2.3),
     ("light", 0.17),
+    ("pupue", 26768.0 / SR),
+    ("boom", 1.4),
     ("photo", 1.05),
     ("projector", 0.81),
     ("rewire", 0.92),

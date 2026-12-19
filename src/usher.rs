@@ -113,7 +113,7 @@ impl Figure {
             Quat::from_rotation_y(yaw) * Quat::from_rotation_z(tilt) * Quat::from_rotation_x(nod);
         let at = |x, y, z| neck + rot * vec3(x, y, z);
         let ring = |h, z, w, d| [at(0., h, z), rot * Vec3::X * w, rot * Vec3::Z * d];
-        let jaw = 0.005 + 0.079 * split + 0.018 * pursuit + 0.006 * (t * 3.3).sin();
+        let jaw = 0.005 + 0.108 * split + 0.018 * pursuit + 0.006 * (t * 3.3).sin();
         let chin = ring(-0.099 - jaw, 0.04, 0.084, 0.08);
         let cheek = ring(0.039, 0.012, 0.127, 0.139);
         let brow = ring(0.158, 0.005, 0.132, 0.15);
@@ -223,12 +223,40 @@ impl Figure {
                     STAIN,
                 );
             }
+            // Porcelain scales lift away from the split, revealing a second row of teeth.
+            for k in 0..5 {
+                let u = k as f32 * 0.02;
+                let start = e(0.051 + 0.012 * (k as f32).sin(), 0.036 - u, 0.166);
+                let end = e(
+                    0.117 + split * 0.041,
+                    0.046 - u + split * (0.053 - u),
+                    0.113 + 0.09 * split,
+                );
+                self.face(
+                    panel([
+                        start,
+                        end,
+                        end - rot * Vec3::Y * 0.016,
+                        start - rot * Vec3::Y * 0.019,
+                    ]),
+                    if k % 2 == 0 { BONE } else { HIDE },
+                );
+                if split > 0.02 {
+                    self.limb(
+                        start,
+                        start + rot * vec3(-d * 0.042, -0.026, 0.037) * split,
+                        0.009,
+                        0.,
+                        0xe7d5ad,
+                    );
+                }
+            }
             let fracture = e(0.079, 0.015, 0.148);
             self.limb(cheek, fracture, 0.004, 0.002, 0x533834);
             self.limb(fracture, e(0.065, -0.065, 0.126), 0.003, 0., STAIN);
             self.limb(fracture, e(0.095, 0.016, 0.113), 0.0018, 0., INK);
             // A narrow vertical wound widens on the inhale.
-            let w = 0.027 + jaw * 0.56;
+            let w = 0.027 + jaw * 0.64;
             self.face(
                 panel([
                     edge,
@@ -689,3 +717,6 @@ mod tests {
         assert!(peak(1.) > 145);
     }
 }
+
+mod props;
+pub use props::{hands, preview, visitor};
