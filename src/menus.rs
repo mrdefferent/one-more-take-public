@@ -393,10 +393,8 @@ impl Game {
     fn hud(&self, u: &Ui) {
         let r = &self.run;
         if self.hidden {
-            for (top, h) in [(-500., 766.), (442., 820.)] {
-                u.rect(-800., top, 3000., h, 0x040307, 0.97)
-            }
-            u.center(640., 515., "В шкафу     /     E    Выйти", 25., GOLD);
+            u.rect(436., 660., 408., 40., 0x09060a, 0.62);
+            u.center(640., 666., "В шкафу     /     E    Выйти", 22., GOLD);
             return;
         }
         if self.hint > 0. {

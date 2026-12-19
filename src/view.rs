@@ -85,6 +85,7 @@ pub struct Frame {
     pub title: bool,
     pub talking: bool,
     pub zoom: bool,
+    pub peek: bool,
     pub time: f32,
     pub open: f32,
     pub scare: f32,
@@ -194,6 +195,8 @@ impl View {
                 0.77
             } else if f.zoom {
                 0.66
+            } else if f.peek {
+                0.92
             } else {
                 1.19
             },
