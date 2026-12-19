@@ -8,6 +8,7 @@ mod hall;
 mod hunt;
 mod menus;
 mod negative;
+mod perf;
 mod puzzles;
 #[cfg(test)]
 mod routes;
@@ -42,12 +43,20 @@ async fn main() {
     next_frame().await;
     let mut v = view::View::new();
     let mut game = game::Game::new(&v.blocks).await;
+    let mut perf = perf::Perf::new();
     loop {
         u.resize();
-        let dt = get_frame_time().clamp(0.0001, 0.08);
+        u.warm();
+        let raw = get_frame_time();
+        perf.tick(raw, &game.label());
+        let dt = raw.clamp(0.0001, 0.08);
+        if is_key_pressed(KeyCode::F4) {
+            game.cycle_look()
+        }
         game.update(dt, &v.blocks);
         v.render(&game.run, game.frame());
         game.overlay(&u, dt);
+        perf.draw();
         if game.exit {
             break;
         }

@@ -15,6 +15,10 @@ fn where_at(r: &Run) -> &'static str {
 impl Game {
     pub fn overlay(&mut self, u: &Ui, dt: f32) {
         use Page::*;
+        if let Some(g) = self.catch {
+            Self::draw_grab(u, g);
+            return;
+        }
         let click = is_mouse_button_pressed(MouseButton::Left);
         let next = !self.just_opened && (is_key_pressed(KeyCode::E) || click);
         match self.page.clone() {
@@ -166,9 +170,9 @@ impl Game {
                 u.slider(380., "Яркость", &mut self.prefs.brightness);
                 if u.btn(
                     403.,
-                    443.,
+                    418.,
                     474.,
-                    46.,
+                    42.,
                     if self.prefs.fullscreen {
                         "Полный экран   /   Вкл"
                     } else {
@@ -180,9 +184,9 @@ impl Game {
                 }
                 if u.btn(
                     403.,
-                    500.,
+                    464.,
                     474.,
-                    46.,
+                    42.,
                     if self.prefs.reduced {
                         "Меньше вспышек и качания   /   Вкл"
                     } else {
@@ -191,7 +195,31 @@ impl Game {
                 ) {
                     self.prefs.reduced = !self.prefs.reduced
                 }
-                if u.btn(403., 581., 474., 47., "Назад") {
+                if u.btn(
+                    403.,
+                    510.,
+                    474.,
+                    42.,
+                    if self.prefs.film {
+                        "Киноплёнка 35 мм   /   Вкл"
+                    } else {
+                        "Киноплёнка 35 мм   /   Выкл"
+                    },
+                ) {
+                    self.prefs.film = !self.prefs.film;
+                    self.look = self.prefs.film as u8
+                }
+                if u.btn(
+                    403.,
+                    556.,
+                    474.,
+                    42.,
+                    ["Качество   /   Низкое", "Качество   /   Среднее", "Качество   /   Высокое"]
+                        [self.prefs.quality.min(2) as usize],
+                ) {
+                    self.prefs.quality = (self.prefs.quality + 1) % 3
+                }
+                if u.btn(403., 612., 474., 47., "Назад") {
                     self.close_settings(main)
                 }
             }
@@ -390,13 +418,37 @@ impl Game {
             u.center(640., y + 9., self.toast.0, 22., CREAM)
         }
     }
+    /// Hands closing in from both sides of the frame, then the fade to black.
+    fn draw_grab(u: &Ui, g: crate::game::Grab) {
+        let k = g.hands();
+        if k > 0. {
+            let e = 1. - (1. - k).powi(3);
+            let to = |x: f32, y: f32| vec2(u.o.x + x * u.scale, u.o.y + y * u.scale);
+            for side in [-1., 1.] {
+                let wall = if side < 0. { -40. } else { 1320. };
+                let palm = wall - side * 300. * e;
+                for i in 0..4 {
+                    let y = 250. + i as f32 * 62. + if side < 0. { 0. } else { 14. };
+                    let curl = 30. * (i as f32 - 1.5) * e;
+                    let tip_x = palm - side * (150. + 50. * e);
+                    let (a, b) = (to(palm, y), to(tip_x, y + curl));
+                    draw_line(a.x, a.y, b.x, b.y, 50. * u.scale, tint(0x1d1210, 1.));
+                    draw_line(a.x, a.y - 14. * u.scale, b.x, b.y - 14. * u.scale, 9. * u.scale, tint(0x6e5242, 0.9));
+                }
+                let (a, b) = (to(wall, 230.), to(palm, 230.));
+                draw_line(a.x, a.y, b.x, b.y + 255. * u.scale, 120. * u.scale, tint(0x1d1210, 1.));
+            }
+        }
+        let a = g.dark();
+        if a > 0. {
+            draw_rectangle(0., 0., screen_width(), screen_height(), Color::new(0., 0., 0., a))
+        }
+    }
     fn hud(&self, u: &Ui) {
         let r = &self.run;
         if self.hidden {
-            for (top, h) in [(-500., 766.), (442., 820.)] {
-                u.rect(-800., top, 3000., h, 0x040307, 0.97)
-            }
-            u.center(640., 515., "В шкафу     /     E    Выйти", 25., GOLD);
+            u.rect(436., 660., 408., 40., 0x09060a, 0.62);
+            u.center(640., 666., "В шкафу     /     E    Выйти", 22., GOLD);
             return;
         }
         if self.hint > 0. {

@@ -193,24 +193,33 @@ fn shell(b: &mut Builder) {
 }
 
 fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
-    // Three tall doors, the middle one shows a strip of light through its slits.
-    b.wall(x, 1.08, z, 1.68, 2.16, 0.64, IRON);
+    // Hollow cabinet: the middle compartment is a real space the player can hide in.
+    // Body is built from thin panels instead of one solid block so the camera fits inside.
+    let t = 0.03;
+    b.block(x, z, 1.68, 0.64);
+    b.box3(x, 1.08, z - s * 0.305, 1.68, 2.16, t, BLACK);
+    for side in [-1., 1.] {
+        b.box3(x + side * 0.825, 1.08, z, t, 2.16, 0.64, IRON);
+        b.box3(x + side * 0.275, 1.08, z, t, 2.16, 0.6, IRON);
+    }
+    b.box3(x, 2.145, z, 1.68, t, 0.64, IRON);
+    b.box3(x, 0.03, z, 1.68, 0.06, 0.64, IRON);
     for j in [-1, 0, 1] {
         let xx = x + j as f32 * 0.55;
-        b.box3(
-            xx,
-            1.1,
-            z + s * 0.34,
-            0.515,
-            2.04,
-            0.07,
-            if j == 0 { 0x66817b } else { JADE },
-        );
-        for i in 0..5 {
-            let y = 1.69 + i as f32 * 0.05;
-            if j == 0 {
-                b.glow(xx, y, z + s * 0.38, 0.28, 0.02, 0.02, 0x8fc598);
-            } else {
+        let dz = z + s * 0.34;
+        if j == 0 {
+            // Door with five real horizontal gaps. The green glow sits behind them,
+            // so from the corridor it still reads as strips of light.
+            b.box3(xx, 0.865, dz, 0.515, 1.57, 0.07, 0x66817b);
+            b.box3(xx, 2.01, dz, 0.515, 0.22, 0.07, 0x66817b);
+            for i in 0..4 {
+                b.box3(xx, 1.6925 + i as f32 * 0.055, dz, 0.515, 0.025, 0.04, 0x66817b);
+            }
+            b.glow(xx, 1.78, z - s * 0.285, 0.46, 0.34, 0.012, 0x8fc598);
+        } else {
+            b.box3(xx, 1.1, dz, 0.515, 2.04, 0.07, JADE);
+            for i in 0..5 {
+                let y = 1.69 + i as f32 * 0.05;
                 b.box3(xx, y, z + s * 0.38, 0.28, 0.02, 0.02, BLACK);
             }
         }

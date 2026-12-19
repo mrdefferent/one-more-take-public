@@ -423,6 +423,29 @@ fn foley(key: &str, len: f32) -> Clip {
             c.noise(0.047, 1.15, 970., 0.35, 0.);
             c.room(0.123, 0.4);
         }
+        "crack" => {
+            // Jaw: three dry ratcheting snaps over a low thud.
+            c.noise(0., 0.05, 5200., 0.95, 0.);
+            c.noise(0.07, 0.06, 3600., 0.8, -0.2);
+            c.noise(0.14, 0.05, 4700., 0.7, 0.2);
+            c.tone(0., 0.28, (150., 48.), 0.3, 0.);
+            c.tone(0.07, 0.1, (700., 240.), 0.12, 0.);
+            c.room(0.05, 0.25);
+        }
+        "rasp" => {
+            // Wet, rattling breath from far too close, with a low growl underneath.
+            let mut rng = Noise(7717);
+            let mut low = 0.;
+            c.layer(0., 1.35, 0., |t| {
+                low += 0.20 * (rng.next() - low);
+                let wobble = 0.55 + 0.45 * (t * 31.).sin();
+                let swell = (t * 5.).min(1.) * (-1.7 * (t - 0.35).max(0.)).exp();
+                low * wobble * swell * 1.6
+            });
+            c.tone(0.03, 1.3, (84., 52.), 0.11, 0.);
+            c.tone(0.03, 1.3, (87., 55.), 0.09, 0.);
+            c.room(0.09, 0.3);
+        }
         "light" => {
             c.noise(0., 0.116, 1230., 0.42, 0.);
             c.noise(0.042, 0.1, 2113., 0.25, 0.);
@@ -558,6 +581,8 @@ const EFFECTS: &[(&str, f32)] = &[
     ("drag_right", 2.72),
     ("hush", 0.76),
     ("answer", 2.79),
+    ("crack", 0.55),
+    ("rasp", 1.4),
 ];
 
 const INCIDENTS: [&str; 3] = ["rustle", "drag_left", "drag_right"];
@@ -762,6 +787,19 @@ impl Audio {
                     },
                 );
             }
+        }
+    }
+    /// Cut every sound at once. Used for the silence after the usher's grab.
+    pub fn hush_all(&mut self) {
+        for track in &self.beds {
+            stop_sound(track)
+        }
+        self.gains = [0.; 5];
+        for sound in &self.effects {
+            stop_sound(sound)
+        }
+        for voice in &self.voices {
+            stop_sound(voice)
         }
     }
     pub fn fx(&mut self, key: &str) {

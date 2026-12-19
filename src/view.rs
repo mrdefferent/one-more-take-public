@@ -76,6 +76,9 @@ pub struct View {
     alice: Alice,
     mat: Material,
     film: Material,
+    grade: f32,
+    smooth: bool,
+    quality: u8,
     pub blocks: Vec<Block>,
     target: RenderTarget,
 }
@@ -85,6 +88,11 @@ pub struct Frame {
     pub title: bool,
     pub talking: bool,
     pub zoom: bool,
+    pub peek: bool,
+    /// 0 = plain image, 1 = film look, 2 = split screen for comparing the two.
+    pub film: u8,
+    /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
+    pub quality: u8,
     pub time: f32,
     pub open: f32,
     pub scare: f32,
@@ -131,15 +139,7 @@ impl View {
             hall::ticket(&mut b, stub);
             b.finish(0.61)
         };
-        let target = render_target_ex(
-            960,
-            540,
-            RenderTargetParams {
-                depth: true,
-                sample_count: 1,
-            },
-        );
-        target.texture.set_filter(FilterMode::Nearest);
+        let target = Self::make_target(1);
         Self {
             foyer,
             hall,
@@ -154,11 +154,34 @@ impl View {
             alice: Alice::new(),
             mat: scene::material(),
             film: scene::film(),
+            grade: 0.5,
+            smooth: false,
+            quality: 1,
             blocks,
             target,
         }
     }
+    /// Internal render size for each quality level.
+    pub const SIZES: [(u32, u32); 3] = [(640, 360), (960, 540), (1280, 720)];
+    fn make_target(quality: u8) -> RenderTarget {
+        let (w, h) = Self::SIZES[quality.min(2) as usize];
+        let target = render_target_ex(
+            w,
+            h,
+            RenderTargetParams {
+                depth: true,
+                sample_count: 1,
+            },
+        );
+        target.texture.set_filter(FilterMode::Nearest);
+        target
+    }
     pub fn render(&mut self, r: &Run, f: Frame) {
+        if f.quality != self.quality {
+            self.quality = f.quality;
+            self.target = Self::make_target(f.quality);
+            self.smooth = false
+        }
         let t = f.time;
         let (eye, dir) = if f.title {
             let eye = vec3(
@@ -194,6 +217,8 @@ impl View {
                 0.77
             } else if f.zoom {
                 0.66
+            } else if f.peek {
+                0.92
             } else {
                 1.19
             },
@@ -344,7 +369,7 @@ impl View {
             self.usher = usher::Motion::default();
         }
         if !wing && eye.z < -4.9 {
-            for i in 0..92 {
+            for i in 0..[32, 92, 92][self.quality as usize] {
                 let a = i as f32 * 2.339;
                 let p = vec3(
                     3.7 + 5.6 * (a * 7.92).sin() + 0.27 * (t * 0.21 + a).cos(),
@@ -361,15 +386,49 @@ impl View {
         }
         set_default_camera();
         clear_background(BLACK);
+        // Warm where it is safe, cold where something hunts you. Eased so zone changes fade.
+        let goal = if f.title {
+            0.5
+        } else if f.danger.chase {
+            -1.
+        } else {
+            match r.zone() {
+                1 => 0.6,
+                2 => 0.25,
+                _ => -0.55,
+            }
+        };
+        self.grade += (goal - self.grade) * (1. - (-get_frame_time().min(0.1) * 1.6).exp());
+        let smooth = f.film == 1;
+        if smooth != self.smooth {
+            self.smooth = smooth;
+            self.target.texture.set_filter(if smooth {
+                FilterMode::Linear
+            } else {
+                FilterMode::Nearest
+            })
+        }
         self.film.set_uniform(
             "Scene",
             vec4(
                 if f.reduced { 0. } else { t },
                 f.title as u8 as f32,
                 f.brightness,
-                0.,
+                f.film as f32,
             ),
         );
+        self.film.set_uniform(
+            "Look",
+            vec4(
+                self.grade,
+                1. / Self::SIZES[self.quality as usize].0 as f32,
+                1. / Self::SIZES[self.quality as usize].1 as f32,
+                if f.reduced { 0. } else { 1. },
+            ),
+        );
+        // Glow and haze cost 16 extra texture reads per pixel; the low preset skips them.
+        self.film
+            .set_uniform("Fx", vec4((self.quality > 0) as u8 as f32, 0., 0., 0.));
         gl_use_material(&self.film);
         draw_texture_ex(
             &self.target.texture,

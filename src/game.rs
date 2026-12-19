@@ -20,6 +20,12 @@ pub struct Game {
     pub schedule: Schedule,
     pub audio: Audio,
     pub hidden: bool,
+    /// Camera placement (eye, outward yaw) inside the locker while hiding.
+    pub nook: Option<(Vec3, f32)>,
+    /// Film look in use right now: 0 off, 1 on, 2 split-screen comparison (F4 cycles).
+    pub look: u8,
+    /// The usher's grab, played out before the death screen.
+    pub catch: Option<Grab>,
     pub pinned: bool,
     pub bag: f32,
     pub just_opened: bool,
@@ -57,6 +63,7 @@ impl Game {
         if prefs.fullscreen {
             set_fullscreen(true)
         }
+        let film = prefs.film as u8;
         Self {
             run: Run::default(),
             page: Page::Title,
@@ -67,6 +74,9 @@ impl Game {
             puzzle: Puzzle::default(),
             audio: Audio::new().await,
             hidden: false,
+            nook: None,
+            look: film,
+            catch: None,
             pinned: false,
             bag: 0.,
             just_opened: false,
@@ -98,6 +108,8 @@ impl Game {
         self.run = r;
         self.page = Page::Play;
         self.hidden = false;
+        self.nook = None;
+        self.catch = None;
         self.open = if self.run.unlocked || self.run.stage > Stage::First || self.run.zone() == 2 {
             1.
         } else {
@@ -142,6 +154,39 @@ impl Game {
         } else {
             self.toast = ("Не удалось записать сохранение", 4.)
         }
+    }
+    /// Short description of what is on screen, for the frame-time log.
+    pub fn label(&self) -> String {
+        match &self.page {
+            Page::Title => "титульный экран".into(),
+            Page::Play => format!("игра, зона {}", self.run.zone()),
+            Page::Pause => "пауза".into(),
+            Page::Saves(_) => "сохранения".into(),
+            Page::Settings(_) => "настройки".into(),
+            Page::Journal => "блокнот".into(),
+            Page::Dead => "конец (смерть)".into(),
+            Page::End => "финал".into(),
+            Page::Note(t, _) => format!("записка «{t}»"),
+            Page::Photograph => "фотография".into(),
+            Page::Talk(..) => "диалог".into(),
+            Page::Puzzle(d) => format!("мини-игра {d:?}"),
+        }
+    }
+    /// F4: film look on -> off -> side-by-side comparison -> on.
+    pub fn cycle_look(&mut self) {
+        self.look = match self.look {
+            1 => 0,
+            0 => 2,
+            _ => 1,
+        };
+        self.toast = (
+            match self.look {
+                0 => "Киноплёнка: выкл",
+                2 => "Сравнение: слева без фильтра, справа с ним",
+                _ => "Киноплёнка: вкл",
+            },
+            2.2,
+        )
     }
     pub fn enter(&mut self, p: Page) {
         self.just_opened = true;
@@ -205,6 +250,15 @@ impl Game {
             || matches!(self.page, Page::Saves(_)) && self.from_menu
     }
     pub fn eye(&self) -> Vec3 {
+        if let (true, Some((cam, _))) = (self.hidden, self.nook) {
+            // Breathing: a very small sway so the cabinet feels occupied.
+            let sway = if self.prefs.reduced {
+                0.
+            } else {
+                (self.time * 1.7).sin() * 0.004
+            };
+            return cam + Vec3::Y * sway;
+        }
         vec3(
             self.run.x,
             self.height
@@ -226,17 +280,31 @@ impl Game {
             eye = vec3(-1.45, 1.59, -2.03);
             dir = (vec3(-1.6, 1.46, -3.45) - eye).normalize()
         }
+        let mut danger = *self.world.resource::<Threat>();
+        let mut zoom = at_booth;
+        if let Some(g) = self.catch {
+            let (e, d, pos, yaw) = g.view(self.prefs.reduced);
+            eye = e;
+            dir = d;
+            danger.pos = pos;
+            danger.yaw = yaw;
+            danger.chase = true;
+            zoom = g.t > 0.28;
+        }
         Frame {
             eye,
             dir,
             time: self.time,
             title: self.title(),
             talking,
-            zoom: at_booth,
+            zoom,
+            peek: self.hidden && self.nook.is_some(),
+            film: self.look,
+            quality: self.prefs.quality.min(2),
             open: self.open,
             scare: self.scare,
             exposure: self.exposure,
-            danger: *self.world.resource::<Threat>(),
+            danger,
             reduced: self.prefs.reduced,
             brightness: self.prefs.brightness.clamp(0., 1.),
         }
@@ -258,6 +326,10 @@ impl Game {
             self.run.seconds += get_frame_time().clamp(0., 1.)
         }
         self.toast.1 -= dt;
+        if self.catch.is_some() {
+            self.grab_tick(dt);
+            return;
+        }
         let danger = *self.world.resource::<Threat>();
         let dist = if self.run.haunt() {
             self.run.pos().distance(danger.pos)
@@ -388,7 +460,12 @@ impl Game {
                 * vec2(screen_width(), screen_height())
                 * (0.00027 + 0.002 * self.prefs.sensitivity);
             self.run.yaw -= m.x;
-            self.run.pitch = (self.run.pitch + m.y).clamp(-1.43, 1.43)
+            self.run.pitch = (self.run.pitch + m.y).clamp(-1.43, 1.43);
+            if let (true, Some((_, out))) = (self.hidden, self.nook) {
+                // Inside the cabinet the head can only turn a little.
+                self.run.yaw = out + (self.run.yaw - out).clamp(-0.62, 0.62);
+                self.run.pitch = self.run.pitch.clamp(-0.3, 0.24)
+            }
         }
         let crouch = is_key_down(KeyCode::LeftControl) || self.hidden;
         let sprint = !crouch && is_key_down(KeyCode::LeftShift);
@@ -450,6 +527,7 @@ impl Game {
         if is_key_pressed(KeyCode::E) {
             if self.hidden {
                 self.hidden = false;
+                self.nook = None;
                 self.audio.fx("door");
                 self.hint = 0.
             } else if let Some(Point(id, pos, _)) = self.target {
@@ -461,13 +539,11 @@ impl Game {
                         self.audio.fx("door")
                     }
                     Spot::Hide => {
+                        let nook = nook(pos);
                         self.hidden = true;
+                        self.nook = Some(nook);
                         self.run.lamp = false;
-                        self.run.yaw = if self.run.z > pos.z {
-                            0.
-                        } else {
-                            std::f32::consts::PI
-                        };
+                        self.run.yaw = nook.1;
                         self.run.pitch = 0.;
                         self.audio.fx("door")
                     }
@@ -568,10 +644,33 @@ impl Game {
                 self.audio.footfall(offset.dot(f.perp()) > 0., gain);
             }
             if threat.caught {
+                let face = threat.pos;
+                self.catch = Some(Grab::new(self.eye(), view, face));
                 self.audio.fx("shock");
-                self.page = Page::Dead
             }
         }
+    }
+    fn grab_tick(&mut self, dt: f32) {
+        let Some(mut g) = self.catch else { return };
+        g.t += dt;
+        if g.t >= 1.0 && !g.cracked {
+            g.cracked = true;
+            self.audio.fx("crack")
+        }
+        if g.t >= 1.08 && !g.rasped {
+            g.rasped = true;
+            self.audio.fx("rasp")
+        }
+        if g.t >= 2.55 && !g.silent {
+            g.silent = true;
+            self.audio.hush_all()
+        }
+        if g.t >= 3.5 {
+            self.catch = None;
+            self.page = Page::Dead;
+            return;
+        }
+        self.catch = Some(g)
     }
     pub fn unpause(&mut self) {
         self.page = self.resume.take().unwrap_or(Page::Play)
@@ -594,6 +693,79 @@ impl Game {
         }
         self.page = if main { Page::Title } else { Page::Pause }
     }
+}
+/// The capture: the camera whips round to the usher, his face lunges in, the jaw cracks,
+/// the picture drops and goes black, then everything falls silent before the death screen.
+/// Timeline (seconds): 0-0.28 turn, 0.28-1.0 lunge, 1.0 crack, 1.08 rasp, 1.0-2.0 fade,
+/// 2.55 silence, 3.5 death screen.
+#[derive(Clone, Copy)]
+pub struct Grab {
+    pub t: f32,
+    eye: Vec3,
+    dir: Vec3,
+    face: Vec2,
+    cracked: bool,
+    rasped: bool,
+    silent: bool,
+}
+impl Grab {
+    pub fn new(eye: Vec3, dir: Vec3, face: Vec2) -> Self {
+        Self {
+            t: 0.,
+            eye,
+            dir,
+            face,
+            cracked: false,
+            rasped: false,
+            silent: false,
+        }
+    }
+    fn turn(&self) -> f32 {
+        let u = (self.t / 0.28).clamp(0., 1.);
+        u * u * (3. - 2. * u)
+    }
+    /// 0 -> 1, slow start and a violent finish.
+    fn lunge(&self) -> f32 {
+        let u = ((self.t - 0.28) / 0.72).clamp(0., 1.);
+        u * u * u
+    }
+    /// Screen blackness, 0 -> 1 between 1.0 s and 2.0 s.
+    pub fn dark(&self) -> f32 {
+        (self.t - 1.0).clamp(0., 1.)
+    }
+    /// How far the hands have closed in, 0 -> 1.
+    pub fn hands(&self) -> f32 {
+        ((self.t - 0.62) / 0.5).clamp(0., 1.)
+    }
+    /// Camera eye, view direction, and the usher's position and yaw.
+    pub fn view(&self, reduced: bool) -> (Vec3, Vec3, Vec2, f32) {
+        let head = vec3(self.face.x, 1.46, self.face.y);
+        let to = (head - self.eye).normalize_or_zero();
+        let dir = if to == Vec3::ZERO {
+            self.dir
+        } else {
+            self.dir.lerp(to, self.turn()).normalize_or_zero()
+        };
+        let toward = (self.face - self.eye.xz()).normalize_or_zero();
+        let stand = self.eye.xz() + toward * 0.62;
+        let pos = self.face.lerp(stand, self.lunge());
+        let off = self.eye.xz() - pos;
+        let mut eye = self.eye;
+        if !reduced {
+            let k = 0.004 + 0.02 * self.lunge();
+            eye += vec3((self.t * 61.).sin(), (self.t * 53.).cos(), (self.t * 47.).sin()) * k;
+        }
+        // Once the jaw closes the grip drags the camera down.
+        eye.y -= ((self.t - 1.0).max(0.) * 0.5).min(0.35);
+        (eye, dir, pos, off.x.atan2(off.y))
+    }
+}
+/// Camera placement inside a cabinet: eye position and the yaw that faces its doors.
+/// Cabinet centre line and door side mirror `backrooms::lockers`.
+pub fn nook(spot: Vec3) -> (Vec3, f32) {
+    let (cz, side) = if spot.z > 0. { (1.53, -1.) } else { (-20.45, 1.) };
+    let out = if side < 0. { 0. } else { std::f32::consts::PI };
+    (vec3(spot.x, 1.78, cz + side * 0.10), out)
 }
 pub fn aim(eye: Vec3, dir: Vec3, blocks: &[Block], door: bool) -> Option<Point> {
     POINTS
@@ -622,4 +794,59 @@ pub fn aim(eye: Vec3, dir: Vec3, blocks: &[Block], door: bool) -> Option<Point> 
             let score = |t: Vec3| dir.dot((t - eye).normalize_or_zero());
             score(a.1).total_cmp(&score(b.1))
         })
+}
+
+#[cfg(test)]
+mod nook_tests {
+    use super::*;
+
+    #[test]
+    fn camera_sits_inside_every_cabinet_and_faces_its_doors() {
+        let mut seen = 0;
+        for Point(id, pos, _) in POINTS.iter().copied() {
+            if id != Spot::Hide {
+                continue;
+            }
+            seen += 1;
+            let (cam, yaw) = nook(pos);
+            let (cz, side) = if pos.z > 0. { (1.53_f32, -1.0_f32) } else { (-20.45, 1.0) };
+            // Between the back panel and the inner face of the door, inside one compartment.
+            let depth = (cam.z - cz) * side;
+            assert!(depth > -0.29 && depth < 0.30, "depth {depth}");
+            assert!((cam.x - pos.x).abs() < 0.25);
+            assert!(cam.y > 1.6 && cam.y < 1.9, "eye must line up with the slits");
+            // Looking along the view direction must go out through the doors.
+            let look = view::direction(yaw, 0.);
+            assert!(look.z * side > 0.99, "yaw {yaw} faces {look}");
+        }
+        assert_eq!(seen, 4);
+    }
+}
+
+#[cfg(test)]
+mod grab_tests {
+    use super::*;
+
+    #[test]
+    fn grab_runs_forward_and_ends_close_to_the_camera() {
+        let eye = vec3(10., 1.6, 3.);
+        let mut g = Grab::new(eye, Vec3::Z, vec2(10., 8.));
+        let mut last = 0.;
+        for i in 0..400 {
+            g.t = i as f32 * 0.01;
+            assert!(g.lunge() >= last, "the lunge never backs off");
+            last = g.lunge();
+            let (e, d, pos, _) = g.view(false);
+            assert!(e.is_finite() && d.is_finite() && pos.is_finite());
+            assert!((d.length() - 1.).abs() < 1e-3);
+        }
+        g.t = 1.2;
+        let (_, _, pos, yaw) = g.view(true);
+        assert!((pos.distance(eye.xz()) - 0.62).abs() < 0.01);
+        // He faces the camera (towards -z from his spot at z=3.62).
+        assert!(yaw.cos() < -0.99);
+        assert_eq!(Grab::new(eye, Vec3::Z, Vec2::ZERO).dark(), 0.);
+        g.t = 2.1;
+        assert_eq!(g.dark(), 1.);
+    }
 }

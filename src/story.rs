@@ -84,6 +84,17 @@ pub struct Settings {
     pub sensitivity: f32,
     pub fullscreen: bool,
     pub reduced: bool,
+    #[serde(default = "default_film")]
+    pub film: bool,
+    /// Graphics quality: 0 low, 1 medium, 2 high.
+    #[serde(default = "default_quality")]
+    pub quality: u8,
+}
+fn default_quality() -> u8 {
+    1
+}
+fn default_film() -> bool {
+    true
 }
 fn default_brightness() -> f32 {
     0.48
@@ -96,6 +107,8 @@ impl Default for Settings {
             sensitivity: 0.45,
             fullscreen: false,
             reduced: false,
+            film: default_film(),
+            quality: default_quality(),
         }
     }
 }

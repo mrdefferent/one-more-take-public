@@ -340,7 +340,9 @@ pub fn visible(blocks: &[Block], eye: Vec3, target: Vec3) -> bool {
     !blocks.iter().any(|s| !s.hit(b, 0.18) && s.cuts(a, end))
 }
 
-// One screen pass for optical fall-off and low-contrast film grain.
+// One screen pass: optical fall-off, grain and, when switched on, a late-90s 35 mm print look.
+// Scene = (time, title wash, brightness, film mode 0 off / 1 on / 2 split compare)
+// Look  = (warmth -1 cold .. +1 warm, texel x, texel y, motion 0/1)
 pub fn film() -> Material {
     load_material(ShaderSource::Glsl{
         vertex:r#"#version 100
@@ -354,16 +356,58 @@ pub fn film() -> Material {
         varying vec2 uv;
         uniform sampler2D Texture;
         uniform vec4 Scene;
+        uniform vec4 Look;
+        uniform vec4 Fx;
+        float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
         void main(){
-            vec3 col=texture2D(Texture,uv).rgb;
+            float mode=Scene.w;
+            float on=mode>1.5?step(.5,uv.x):step(.5,mode);
+            float live=Look.w*on;
+            float fr=floor(Scene.x*24.);
+            vec2 px=Look.yz;
+            // gate weave: the print never sits perfectly still in the projector
+            vec2 puv=uv+live*vec2(h11(fr)-.5,h11(fr+7.)-.5)*vec2(.0014,.0018);
+            // lens fringing, only towards the edges
+            vec2 c=puv-.5;
+            vec2 ca=c*dot(c,c)*.011*on;
+            vec3 col=vec3(texture2D(Texture,puv+ca).r,texture2D(Texture,puv).g,texture2D(Texture,puv-ca).b);
+            vec3 glow=vec3(0.),mist=col;
+            if(Fx.x>.5){
+                mist=vec3(0.);
+                for(int i=0;i<8;i++){
+                    float a=float(i)*.785398+.3927;
+                    vec2 d=vec2(cos(a),sin(a))*px;
+                    vec3 s1=texture2D(Texture,puv+d*3.).rgb;
+                    vec3 s2=texture2D(Texture,puv+d*9.).rgb;
+                    glow+=max(s1-.46,0.)*.55+max(s2-.38,0.)*.45;
+                    mist+=s1+s2;
+                }
+                glow*=.125;
+                mist*=.0625;
+            }
+            float lum=dot(col,vec3(.299,.587,.114));
+            float w=clamp(Look.x,-1.,1.);
+            vec3 tint=mix(vec3(.80,.96,1.12),vec3(1.12,.99,.79),step(0.,w));
+            col=mix(col,mist,.13*on);
+            col*=mix(vec3(1.),tint,abs(w)*.8*on);
+            col=mix(col,col*col*(3.-2.*col),.4*on);
+            col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,1.+.10*on);
+            col+=on*glow*vec3(1.,.62,.42)*1.1;
+            col+=on*vec3(.010,.006,.012)*(1.-lum);
             vec2 v=uv-.5;
-            float vignette=1.-smoothstep(.05,.47,dot(v,v))*.55;
+            float vignette=1.-smoothstep(.05,.47,dot(v,v))*mix(.55,.68,on);
             float mask=1.-smoothstep(.04,.67,uv.x);
-            float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+floor(Scene.x*12.),vec2(.06711056,.00583715))))-.5;
+            float g1=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+floor(Scene.x*12.),vec2(.06711056,.00583715))))-.5;
+            float g2=fract(52.982*fract(dot(floor(gl_FragCoord.xy*.7)+fr*17.,vec2(.06711056,.00583715))))-.5;
+            float grain=mix(g1*.021,g2*(.030+.040*(1.-abs(lum*2.-1.))),on);
             col*=vignette;
             col=pow(max(col,vec3(0.)),vec3(1.0+(.48-Scene.z)*.52));
             col=mix(col,vec3(.035,.014,.019),Scene.y*(.19+.67*mask));
-            col+=grain*.021;
+            col*=1.+live*(h11(fr+11.)-.5)*.035;
+            col+=live*step(.94,h11(fr*1.7))*step(.5,h11(fr+9.))*.07*(1.-smoothstep(0.,.0014,abs(uv.x-h11(fr+3.))));
+            col+=live*step(.9992,h11(dot(floor(uv*vec2(192.,108.)),vec2(12.9898,78.233))+fr*5.3))*.16;
+            col+=grain;
+            col=mix(col,vec3(.92),step(abs(uv.x-.5),px.x*.8)*step(1.5,mode));
             gl_FragColor=vec4(col,1.);
-        }"#},MaterialParams{uniforms:vec![UniformDesc::new("Scene",UniformType::Float4)],..Default::default()}).unwrap()
+        }"#},MaterialParams{uniforms:vec![UniformDesc::new("Scene",UniformType::Float4),UniformDesc::new("Look",UniformType::Float4),UniformDesc::new("Fx",UniformType::Float4)],..Default::default()}).unwrap()
 }
