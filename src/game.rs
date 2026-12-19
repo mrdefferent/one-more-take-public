@@ -439,7 +439,7 @@ impl Game {
         let delta = old.distance(self.run.pos());
         self.exposure.stride += delta * 4.4;
         let prev = self.step;
-        self.step += delta * 4.2;
+        self.step += delta * if sprint { 2.85 } else { 3.55 };
         if (self.step / std::f32::consts::PI).floor() > (prev / std::f32::consts::PI).floor()
             && !crouch
         {

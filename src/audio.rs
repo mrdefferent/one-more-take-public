@@ -1,5 +1,5 @@
 //! Original score and foley. Generate once at startup, then use the native
-//! mixer for playback. No audio files, decoding or allocations on keypress.
+//! mixer for playback. Optional WAV/Vorbis overrides are decoded before gameplay.
 use macroquad::audio::{
     load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
 };
@@ -116,6 +116,55 @@ impl Clip {
         load_sound_from_bytes(&self.wav())
             .await
             .expect("generated PCM audio")
+    }
+}
+
+include!(concat!(env!("OUT_DIR"), "/sfx.rs"));
+
+fn decode(data: &[u8]) -> Option<Clip> {
+    let mut r = audrey::Reader::new(std::io::Cursor::new(data)).ok()?;
+    let desc = r.description();
+    let channels = desc.channel_count() as usize;
+    if desc.sample_rate() != RATE || !(1..=2).contains(&channels) {
+        return None;
+    }
+    let mut samples = r.samples::<f32>();
+    let mut frames = Vec::new();
+    while let Some(sample) = samples.next() {
+        let l = sample.ok()?;
+        let r = if channels == 1 {
+            l
+        } else {
+            samples.next()?.ok()?
+        };
+        if !l.is_finite() || !r.is_finite() || frames.len() >= RATE as usize * 30 {
+            return None;
+        }
+        frames.push([l, r]);
+    }
+    (frames.len() > 1).then_some(Clip(frames))
+}
+
+fn recorded(key: &str) -> Option<Clip> {
+    BANK.iter()
+        .find(|(k, _)| *k == key)
+        .and_then(|(_, data)| decode(data))
+}
+
+impl Clip {
+    fn pitched(&self, rate: f32) -> Self {
+        let n = ((self.0.len() - 1) as f32 / rate) as usize;
+        Self(
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 * rate;
+                    let k = t as usize;
+                    std::array::from_fn(|c| {
+                        self.0[k][c] + (self.0[k + 1][c] - self.0[k][c]) * t.fract()
+                    })
+                })
+                .collect(),
+        )
     }
 }
 
@@ -377,13 +426,13 @@ fn foley(key: &str, len: f32) -> Clip {
         }
         "left" | "right" => {
             let p = if key == "left" { -0.23 } else { 0.23 };
-            c.noise(0., 0.33, 165., 0.77, p);
-            c.noise(0.047, 0.25, 1100., 0.13, p);
-            c.tone(0., 0.18, (104. + p * 43., 51.), 0.065, p);
+            c.noise(0., 0.33, 190., 0.52, p);
+            c.noise(0.078, 0.21, 850., 0.10, p);
+            c.noise(0.024, 0.19, 94., 0.34, p);
         }
         "click" => {
             c.noise(0., 0.058, 2400., 0.19, 0.);
-            c.tone(0., 0.097, (622., 536.), 0.057, 0.);
+            c.noise(0.028, 0.07, 540., 0.24, 0.);
         }
         "door" => {
             c.noise(0., 0.17, 940., 0.45, -0.15);
@@ -399,8 +448,8 @@ fn foley(key: &str, len: f32) -> Clip {
             c.noise(0., 0.117, 2900., 0.21, -0.42);
             c.noise(0.083, 0.31, 3700., 0.16, 0.33);
             if key == "photo" {
-                c.tone(0.12, 0.63, (302., 311.), 0.037, -0.21);
-                c.tone(0.17, 0.84, (462., 449.), 0.029, 0.51);
+                c.noise(0.12, 0.52, 1550., 0.09, -0.21);
+                c.noise(0.32, 0.47, 620., 0.11, 0.51);
             }
         }
         "knock" => {
@@ -426,7 +475,7 @@ fn foley(key: &str, len: f32) -> Clip {
         "light" => {
             c.noise(0., 0.116, 1230., 0.42, 0.);
             c.noise(0.042, 0.1, 2113., 0.25, 0.);
-            c.tone(0., 0.14, (282., 130.), 0.095, 0.);
+            c.noise(0.016, 0.13, 320., 0.37, 0.);
         }
         "projector" => {
             c.noise(0., 0.29, 490., 0.46, -0.4);
@@ -450,9 +499,9 @@ fn foley(key: &str, len: f32) -> Clip {
         }
         "radio" => {
             c.noise(0., 1.2, 3320., 0.179, 0.);
-            c.tone(0.05, 0.47, (1769., 590.), 0.047, 0.);
+            c.noise(0.05, 0.47, 560., 0.19, 0.);
             c.noise(0.46, 0.48, 4231., 0.135, 0.);
-            c.tone(0.47, 0.36, (571., 874.), 0.04, 0.);
+            c.noise(0.47, 0.36, 820., 0.22, 0.);
         }
         "breath" => {
             let mut rng = Noise(722);
@@ -586,7 +635,8 @@ fn ambience_gain(zone: u8, tension: f32) -> f32 {
 pub struct Audio {
     beds: [Sound; 5],
     gains: [f32; 5],
-    effects: Vec<Sound>,
+    effects: Vec<Vec<Sound>>,
+    last_step: [usize; 4],
     voices: Vec<Sound>,
     effects_gain: f32,
     voice_gain: f32,
@@ -605,14 +655,26 @@ impl Audio {
     pub async fn new() -> Self {
         let beds = [
             piano().load().await,
-            rain().load().await,
-            projector().load().await,
+            recorded("rain").unwrap_or_else(rain).load().await,
+            recorded("projector_loop")
+                .unwrap_or_else(projector)
+                .load()
+                .await,
             pressure().load().await,
             chase().load().await,
         ];
         let mut effects = Vec::with_capacity(EFFECTS.len());
         for &(key, len) in EFFECTS {
-            effects.push(foley(key, len).load().await);
+            let clip = recorded(key).unwrap_or_else(|| foley(key, len));
+            let mut variants = Vec::new();
+            if matches!(key, "left" | "right" | "boot_left" | "boot_right") {
+                for (n, rate) in [(2, 0.953), (3, 1.047)] {
+                    let source = recorded(&format!("{key}_{n}"));
+                    variants.push(source.as_ref().unwrap_or(&clip).pitched(rate).load().await);
+                }
+            }
+            variants.insert(0, clip.load().await);
+            effects.push(variants);
         }
         let mut voices = Vec::with_capacity(54);
         for actor in 0..3 {
@@ -628,6 +690,7 @@ impl Audio {
             beds,
             gains: [0.; 5],
             effects,
+            last_step: [0; 4],
             voices,
             effects_gain: 0.,
             voice_gain: 0.,
@@ -675,7 +738,7 @@ impl Audio {
                     "metal",
                     "knock",
                 ]) {
-                    if let Some(sound) = self.effect(name) {
+                    for sound in self.sounds(name) {
                         stop_sound(sound);
                     }
                 }
@@ -683,7 +746,7 @@ impl Audio {
         }
         if self.effects_gain != master * effects {
             self.effects_gain = master * effects;
-            for sound in &self.effects {
+            for sound in self.effects.iter().flatten() {
                 set_sound_volume(sound, self.effects_gain);
             }
         }
@@ -746,19 +809,33 @@ impl Audio {
         }
     }
 
-    fn effect(&self, key: &str) -> Option<&Sound> {
-        let i = EFFECTS.iter().position(|(name, _)| *name == key)?;
-        self.effects.get(i)
+    fn sounds(&self, key: &str) -> &[Sound] {
+        EFFECTS
+            .iter()
+            .position(|(name, _)| *name == key)
+            .map_or(&[], |i| self.effects[i].as_slice())
     }
-
-    pub fn footfall(&self, right: bool, gain: f32) {
+    fn effect(&mut self, key: &str) -> Option<&Sound> {
+        let index = match key {
+            "left" => 0,
+            "right" => 1,
+            "boot_left" => 2,
+            "boot_right" => 3,
+            _ => return self.sounds(key).first(),
+        };
+        let variant = (self.last_step[index] + 1 + usize::from(self.rng.next() > 0.)) % 3;
+        self.last_step[index] = variant;
+        self.sounds(key).get(variant)
+    }
+    pub fn footfall(&mut self, right: bool, gain: f32) {
+        let volume = self.effects_gain * gain * (0.76 + 0.08 * self.rng.next());
         if gain > 0. && self.effects_gain > 0. {
             if let Some(sound) = self.effect(if right { "boot_right" } else { "boot_left" }) {
                 play_sound(
                     sound,
                     PlaySoundParams {
                         looped: false,
-                        volume: self.effects_gain * gain,
+                        volume,
                     },
                 );
             }
@@ -786,12 +863,18 @@ impl Audio {
             "start" => "projector",
             _ => key,
         };
+        let volume = self.effects_gain
+            * if key == "step" {
+                0.54 + 0.08 * self.rng.next()
+            } else {
+                1.
+            };
         if let Some(sound) = self.effect(name) {
             play_sound(
                 sound,
                 PlaySoundParams {
                     looped: false,
-                    volume: self.effects_gain,
+                    volume,
                 },
             );
         }
@@ -893,4 +976,19 @@ mod tests {
             assert!((0.01..1.).contains(&peak), "{name}: {peak}");
         }
     }
+}
+
+#[test]
+fn independent_step_banks() {
+    for key in ["left", "right", "boot_left", "boot_right"] {
+        let c = foley(key, if key.starts_with("boot") { 0.72 } else { 0.33 });
+        let copy = decode(&c.wav()).unwrap();
+        assert_eq!(copy.0.len(), c.0.len());
+        assert!(copy.pitched(0.953).0.len() > copy.pitched(1.047).0.len());
+        let rms = (copy.0.iter().flatten().map(|v| v * v).sum::<f32>() / (copy.0.len() * 2) as f32)
+            .sqrt();
+        println!("{key} RMS {rms:.5}");
+        assert!(rms > 0.001 && rms < 0.2);
+    }
+    assert!(decode(b"bad").is_none());
 }

@@ -1,11 +1,12 @@
 [package]
 name = "one-more-take"
-version = "0.3.2"
+version = "0.3.3-preview"
 description = "Сеанс окончен — глава I «Лишний билет». Психологический хоррор для ПК."
 edition = "2021"
 publish = false
 
 [dependencies]
+audrey = { version = "0.3", default-features = false, features = ["wav", "ogg_vorbis"] }
 bevy_ecs = { version = "=0.16.1", default-features = false, features = ["std"] }
 macroquad = { version = "=0.4.14", features = ["audio"] }
 serde = { version = "1", features = ["derive"] }
