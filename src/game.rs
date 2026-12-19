@@ -19,7 +19,6 @@ pub struct Game {
     pub world: World,
     pub schedule: Schedule,
     pub audio: Audio,
-    pub hidden: bool,
     /// Camera placement (eye, outward yaw) inside the locker while hiding.
     pub nook: Option<(Vec3, f32)>,
     pub pinned: bool,
@@ -68,7 +67,6 @@ impl Game {
             schedule,
             puzzle: Puzzle::default(),
             audio: Audio::new().await,
-            hidden: false,
             nook: None,
             pinned: false,
             bag: 0.,
@@ -100,7 +98,6 @@ impl Game {
     pub fn begin(&mut self, r: Run) {
         self.run = r;
         self.page = Page::Play;
-        self.hidden = false;
         self.nook = None;
         self.open = if self.run.unlocked || self.run.stage > Stage::First || self.run.zone() == 2 {
             1.
@@ -209,7 +206,7 @@ impl Game {
             || matches!(self.page, Page::Saves(_)) && self.from_menu
     }
     pub fn eye(&self) -> Vec3 {
-        if let (true, Some((cam, _))) = (self.hidden, self.nook) {
+        if let Some((cam, _)) = self.nook {
             // Breathing: a very small sway so the cabinet feels occupied.
             let sway = if self.prefs.reduced {
                 0.
@@ -246,7 +243,7 @@ impl Game {
             title: self.title(),
             talking,
             zoom: at_booth,
-            peek: self.hidden && self.nook.is_some(),
+            peek: self.nook.is_some(),
             open: self.open,
             scare: self.scare,
             exposure: self.exposure,
@@ -379,7 +376,7 @@ impl Game {
                 self.run.selected = (self.run.selected + if wheel > 0. { 3 } else { 1 }) % 4;
                 self.bag = 2.8
             }
-            if is_key_pressed(KeyCode::F) && !self.hidden {
+            if is_key_pressed(KeyCode::F) && self.nook.is_none() {
                 self.run.lamp = !self.run.lamp;
                 self.audio.fx("light")
             }
@@ -403,13 +400,13 @@ impl Game {
                 * (0.00027 + 0.002 * self.prefs.sensitivity);
             self.run.yaw -= m.x;
             self.run.pitch = (self.run.pitch + m.y).clamp(-1.43, 1.43);
-            if let (true, Some((_, out))) = (self.hidden, self.nook) {
+            if let Some((_, out)) = self.nook {
                 // Inside the cabinet the head can only turn a little.
                 self.run.yaw = out + (self.run.yaw - out).clamp(-0.62, 0.62);
                 self.run.pitch = self.run.pitch.clamp(-0.3, 0.24)
             }
         }
-        let crouch = is_key_down(KeyCode::LeftControl) || self.hidden;
+        let crouch = is_key_down(KeyCode::LeftControl) || self.nook.is_some();
         let sprint = !crouch && is_key_down(KeyCode::LeftShift);
         let speed = if crouch {
             0.98
@@ -425,7 +422,7 @@ impl Game {
             + f.perp() * (held(KeyCode::D) - held(KeyCode::A)))
         .normalize_or_zero();
         let old = self.run.pos();
-        if !self.hidden {
+        if self.nook.is_none() {
             let mut p = old;
             let n = (dt * speed / 0.07).ceil().max(1.) as i32;
             for _ in 0..n {
@@ -464,11 +461,14 @@ impl Game {
                 }
             }
         }
-        self.target = aim(eye, view, blocks, self.door);
+        self.target = if self.nook.is_some() {
+            None
+        } else {
+            aim(eye, view, blocks, self.door)
+        };
         let mut lure = None;
         if is_key_pressed(KeyCode::E) {
-            if self.hidden {
-                self.hidden = false;
+            if self.nook.is_some() {
                 self.nook = None;
                 self.audio.fx("door");
                 self.hint = 0.
@@ -482,7 +482,6 @@ impl Game {
                     }
                     Spot::Hide => {
                         let nook = nook(pos);
-                        self.hidden = true;
                         self.nook = Some(nook);
                         self.run.lamp = false;
                         self.run.yaw = nook.1;
@@ -565,7 +564,7 @@ impl Game {
                     4.5
                 },
                 light: self.run.lamp,
-                hidden: self.hidden,
+                hidden: self.nook.is_some(),
                 lure,
                 frenzy: self.run.stage >= Stage::Alarm,
             });
@@ -616,9 +615,9 @@ impl Game {
 /// Camera placement inside a cabinet: eye position and the yaw that faces its doors.
 /// Cabinet centre line and door side mirror `backrooms::lockers`.
 pub fn nook(spot: Vec3) -> (Vec3, f32) {
-    let (cz, side) = if spot.z > 0. { (1.53, -1.) } else { (-20.45, 1.) };
-    let out = if side < 0. { 0. } else { std::f32::consts::PI };
-    (vec3(spot.x, 1.78, cz + side * 0.10), out)
+    // Both banks back onto the north wall. The room is towards negative Z.
+    let cz = if spot.z > 0. { 1.53 } else { -20.45 };
+    (vec3(spot.x, 1.78, cz - 0.10), 0.)
 }
 pub fn aim(eye: Vec3, dir: Vec3, blocks: &[Block], door: bool) -> Option<Point> {
     POINTS
@@ -662,12 +661,19 @@ mod nook_tests {
             }
             seen += 1;
             let (cam, yaw) = nook(pos);
-            let (cz, side) = if pos.z > 0. { (1.53_f32, -1.0_f32) } else { (-20.45, 1.0) };
+            let (cz, side) = if pos.z > 0. {
+                (1.53_f32, -1.0_f32)
+            } else {
+                (-20.45, -1.0)
+            };
             // Between the back panel and the inner face of the door, inside one compartment.
             let depth = (cam.z - cz) * side;
             assert!(depth > -0.29 && depth < 0.30, "depth {depth}");
             assert!((cam.x - pos.x).abs() < 0.25);
-            assert!(cam.y > 1.6 && cam.y < 1.9, "eye must line up with the slits");
+            assert!(
+                cam.y > 1.6 && cam.y < 1.9,
+                "eye must line up with the slits"
+            );
             // Looking along the view direction must go out through the doors.
             let look = view::direction(yaw, 0.);
             assert!(look.z * side > 0.99, "yaw {yaw} faces {look}");
