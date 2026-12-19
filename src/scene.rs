@@ -81,6 +81,7 @@ pub struct Builder {
     lights: Vec<(Vec3, f32, Vec3)>,
     labels: Vec<Label>,
     emissive: bool,
+    pub textured: bool,
 }
 fn rgb(c: u32) -> Vec3 {
     vec3((c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32) / 255.
@@ -152,8 +153,20 @@ impl Builder {
         let m = self.meshes.last_mut().unwrap();
         index_quad(m);
         let color = rgba(rgb(c) * shade);
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).abs();
+        let kind = crate::surfaces::kind(c);
         for pos in p {
             let mut v = Vertex::new2(pos, Vec2::ZERO, color);
+            if self.textured && !self.emissive {
+                v.uv = if n.y >= n.max_element() {
+                    pos.xz()
+                } else if n.x >= n.z {
+                    pos.zy()
+                } else {
+                    pos.xy()
+                };
+                v.color[3] = kind;
+            }
             v.normal.w = self.emissive as u8 as f32;
             m.vertices.push(v);
         }
@@ -223,8 +236,9 @@ impl Builder {
                         light += power * (1. - d.sqrt() / r).powi(2);
                     }
                 }
-                if !grid.is_empty() {
-                    v.color[3] = contact(&grid, v.position);
+                if self.textured && v.normal.w == 0. {
+                    // Six material IDs, 32 levels of contact light. 255 marks labels and untextured geometry.
+                    v.color[3] = v.color[3] * 32 + contact(&grid, v.position) / 8;
                 }
                 v.normal.x = light.x;
                 v.normal.y = light.y;
@@ -313,7 +327,7 @@ pub fn material() -> Material {
       varying mediump vec4 baked; varying mediump float ao;
       void main(){
         vec4 world=Model*vec4(position,1.0);
-        ao=color0.a/255.;pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
+        ao=color0.a;pos=world.xyz; uv=texcoord; base=color0.rgb/255.0; baked=normal;
         gl_Position=Projection*world;
       }"#,
             fragment: r#"#version 100
@@ -325,7 +339,7 @@ pub fn material() -> Material {
       varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail; uniform sampler2D Surfaces;
       uniform sampler2D Texture;
       float hash(vec3 p){
         p=fract(p*vec3(.1031,.1030,.0973));
@@ -363,7 +377,11 @@ pub fn material() -> Material {
             light+=vec3(.17,.22,.26)*Night.z*(1.-smoothstep(1.,14.,abs(pos.z+25.5)));
             if(screen>.5 && baked.w>.5) light=vec3(.11,.14,.18)*(.50+.50*Night.y);
         }
-        float extra=step(.5,Detail.x)*(1.-baked.w);
+        float id=floor((ao+.1)/32.);
+        float extra=step(.5,Detail.x)*(1.-baked.w)*step(id,5.);
+        vec2 tile=fract(uv*.71);
+        vec3 pattern=texture2D(Surfaces,vec2(tile.x,(min(id,5.)+.008+.984*tile.y)/6.)).rgb;
+        float surface=extra*(1.-smoothstep(5.,15.,d));
         float spec=0.;
         float relief=1.;
         vec3 V=-ray/d;
@@ -374,12 +392,12 @@ pub fn material() -> Material {
         if(extra>.5){
             // Project coordinates onto the dominant plane in world metres.
             vec2 q=abs(n.y)>.6?pos.xz:(abs(n.x)>.6?pos.zy:pos.xy);
-            float wood=step(base.b*1.35,base.r)*step(base.r*.34,base.g);
-            float velvet=step(base.g*2.3,base.r);
-            float metal=step(base.r*.94,base.g)*step(base.r,.62);
+            float wood=1.-step(.5,abs(id-2.));
+            float velvet=1.-step(.5,abs(id-3.));
+            float metal=step(4.5,id);
             float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
             float pit=hash(floor(pos*51.))-.5;
-            float bump=mix(pit,grain*.45,wood)*(1.-smoothstep(2.,7.,d));
+            float bump=(mix(pit,grain*.45,wood)+(pattern.g-.82)*2.)*(1.-smoothstep(2.,7.,d));
             vec3 axis=abs(n.y)>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);
             n=normalize(n+axis*bump*.065);
             float diffuse=max(dot(n,V),0.);
@@ -390,9 +408,9 @@ pub fn material() -> Material {
             lamp*=.42+.58*diffuse;
         }
 #endif
-        light*=mix(1.,ao,extra);
+        light*=mix(1.,mod(ao,32.)/31.,extra);
         light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
-        vec3 paint=base*texture2D(Texture,uv).rgb;
+        vec3 paint=base*texture2D(Texture,uv).rgb*mix(vec3(1.),pattern*1.17,surface);
         float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
         vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
         if(Detail.y>.5){
@@ -418,6 +436,7 @@ pub fn material() -> Material {
       }"#,
         },
         MaterialParams {
+            textures:vec!["Surfaces".into()],
             pipeline_params: PipelineParams {
                 depth_write: true,
                 depth_test: Comparison::LessOrEqual,
@@ -426,7 +445,6 @@ pub fn material() -> Material {
             uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
-            ..Default::default()
         },
     )
     .unwrap()
@@ -482,7 +500,7 @@ pub fn film() -> Material {
             vec3 tint=mix(vec3(.80,.96,1.12),vec3(1.12,.99,.79),step(0.,w));
             col=mix(col,mist,.13*on);
             col*=mix(vec3(1.),tint,abs(w)*.8*on);
-            col=mix(col,col*col*(3.-2.*col),.4*on);
+            col=mix(col,col*col*(3.-2.*col),.19*on);
             col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,1.+.10*on);
             col+=on*glow*vec3(1.,.72,.52)*.26;
             col+=on*vec3(.010,.006,.012)*(1.-lum);
@@ -497,8 +515,11 @@ pub fn film() -> Material {
             col=mix(col,vec3(.035,.014,.019),Scene.y*(.19+.67*mask));
             col*=1.+live*(h11(fr+11.)-.5)*.035;
             col+=live*step(.94,h11(fr*1.7))*step(.5,h11(fr+9.))*.07*(1.-smoothstep(0.,.0014,abs(uv.x-h11(fr+3.))));
-            col+=live*step(.9992,h11(dot(floor(uv*vec2(192.,108.)),vec2(12.9898,78.233))+fr*5.3))*.16;
+            vec3 dust=fract(vec3(floor(uv*vec2(640.,360.)),fr)*vec3(.1031,.1030,.0973));
+            dust+=dot(dust,dust.yxz+33.33);
+            col+=live*step(.99993,fract((dust.x+dust.y)*dust.z))*.071;
             col+=grain;
+            col+=on*vec3(.012,.013,.016)*(1.-lum);
             col=mix(col,vec3(.92),step(abs(uv.x-.5),px.x*.8)*step(1.5,mode));
             gl_FragColor=vec4(col,1.);
         }"#},MaterialParams{textures:vec!["Glow".into()],uniforms:vec![UniformDesc::new("Scene",UniformType::Float4),UniformDesc::new("Look",UniformType::Float4),UniformDesc::new("Fx",UniformType::Float4)],..Default::default()}).unwrap()
@@ -544,4 +565,20 @@ pub fn bloom() -> Material {
  }}
  gl_FragColor=vec4(c/81.,1.);
  }"#},MaterialParams{uniforms:vec![UniformDesc::new("StepUV",UniformType::Float4)],..Default::default()}).unwrap()
+}
+
+#[test]
+fn room_batches_stay_inside_limits() {
+    for build in [crate::hall::build, crate::backrooms::build] {
+        let mut b = Builder::default();
+        build(&mut b);
+        assert!(b.textured && !b.solids.is_empty());
+        let mut count = 0;
+        for m in &b.meshes {
+            assert!(m.vertices.len() <= 9600 && m.indices.len() <= 20000);
+            assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
+            count += m.vertices.len();
+        }
+        println!("{} static vertices, {} batches", count, b.meshes.len());
+    }
 }

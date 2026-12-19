@@ -10,21 +10,17 @@ pub fn tint(c: u32, a: f32) -> Color {
         a,
     )
 }
-/// Every file that contains on-screen text; used only to know which glyphs to pre-render.
-const TEXT_SOURCES: [&str; 12] = [
-    include_str!("alice.rs"),
-    include_str!("game.rs"),
-    include_str!("menus.rs"),
-    include_str!("negative.rs"),
-    include_str!("puzzles.rs"),
-    include_str!("story.rs"),
-    include_str!("main.rs"),
-    include_str!("hall.rs"),
-    include_str!("foyer.rs"),
-    include_str!("backrooms.rs"),
-    include_str!("usher.rs"),
-    include_str!("view.rs"),
-];
+// Bounded raster sizes prevent unbounded atlas growth during resizes.
+// Glyphs are scaled to the exact requested logical size when drawn.
+fn raster(size: f32) -> u16 {
+    if size <= 22. {
+        24
+    } else if size <= 35. {
+        34
+    } else {
+        60
+    }
+}
 pub struct Ui {
     pub scale: f32,
     pub o: Vec2,
@@ -53,39 +49,21 @@ impl Ui {
             warmed: std::cell::Cell::new(0),
         }
     }
-    /// Rasterise every glyph the game can draw, at every size it uses, before play starts.
-    /// Without this the glyph atlas grows lazily (each new glyph re-uploads the whole texture,
-    /// and growing re-caches everything), which shows up as a hitch when a page opens.
-    /// Runs again only when the window scale changes.
     pub fn warm(&self) {
-        let key = (self.scale * 1000.).round() as u32;
-        if self.warmed.get() == key {
+        let dpi = macroquad::miniquad::window::dpi_scale();
+        if self.warmed.replace(dpi.to_bits()) == dpi.to_bits() {
             return;
         }
-        self.warmed.set(key);
-        let all: Vec<char> = {
-            let mut set = std::collections::BTreeSet::new();
-            for src in TEXT_SOURCES {
-                set.extend(src.chars().filter(|c| !c.is_control() && *c != ' '))
-            }
-            set.into_iter().collect()
-        };
-        let big: Vec<char> = all
-            .iter()
-            .copied()
-            .filter(|c| c.is_ascii_digit() || *c as u32 >= 0x400 || ".,!?:;-—«»…'".contains(*c))
+        let glyphs: Vec<_> = (' '..='~')
+            .chain('А'..='я')
+            .chain("ёЁ—–−«»…•№°×→".chars())
             .collect();
-        let dpi = macroquad::miniquad::window::dpi_scale();
-        let px = |sz: f32| (((self.scale * sz).round().max(1.)) * dpi).ceil() as u16;
-        for sz in (10..=35).map(|n| n as f32).chain([89.]) {
-            self.font.populate_font_cache(&all, px(sz))
+        for size in [24., 34., 60.] {
+            self.font
+                .populate_font_cache(&glyphs, (size * dpi).ceil() as u16);
         }
-        for sz in [40., 42., 44., 48., 54., 60., 62.] {
-            self.font.populate_font_cache(&big, px(sz))
-        }
-        for sz in (15..=24).map(|n| n as f32) {
-            self.body.populate_font_cache(&all, px(sz))
-        }
+        self.body
+            .populate_font_cache(&glyphs, (24. * dpi).ceil() as u16);
     }
     pub fn resize(&mut self) {
         self.scale = (screen_width() / 1280.)
@@ -118,11 +96,9 @@ impl Ui {
             }
         }
     }
-    fn size(&self, sz: f32) -> u16 {
-        (self.scale * sz).round().max(1.) as u16
-    }
     pub fn width(&self, v: &str, sz: f32) -> f32 {
-        measure_text(v, Some(&self.font), self.size(sz), 1.).width / self.scale
+        let px = raster(sz);
+        measure_text(v, Some(&self.font), px, sz / f32::from(px)).width
     }
     fn print(&self, x: f32, y: f32, v: &str, size: f32, c: u32, font: &Font) {
         draw_text_ex(
@@ -131,7 +107,8 @@ impl Ui {
             (self.o.y + (y + size * 0.86) * self.scale).round(),
             TextParams {
                 font: Some(font),
-                font_size: self.size(size),
+                font_size: raster(size),
+                font_scale: size * self.scale / f32::from(raster(size)),
                 color: tint(c, 1.),
                 ..Default::default()
             },
@@ -149,7 +126,13 @@ impl Ui {
             for word in para.split_whitespace() {
                 let candidate = format!("{line} {word}");
                 if !line.is_empty()
-                    && measure_text(&candidate, Some(&self.body), self.size(sz), 1.).width
+                    && measure_text(
+                        &candidate,
+                        Some(&self.body),
+                        raster(sz),
+                        sz * self.scale / f32::from(raster(sz)),
+                    )
+                    .width
                         > w * self.scale
                 {
                     self.print(x, y, &line, sz, c, &self.body);

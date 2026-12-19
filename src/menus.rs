@@ -16,7 +16,7 @@ impl Game {
     pub fn overlay(&mut self, u: &Ui, dt: f32) {
         use Page::*;
         if let Some(g) = self.catch {
-            Self::draw_grab(u, g);
+            Self::draw_grab(g);
             return;
         }
         let click = is_mouse_button_pressed(MouseButton::Left);
@@ -67,7 +67,7 @@ impl Game {
                     FADE,
                 );
                 u.txt(
-                    1118.,
+                    1060.,
                     665.,
                     concat!("ВЕРСИЯ   ", env!("CARGO_PKG_VERSION")),
                     16.,
@@ -129,19 +129,17 @@ impl Game {
                         format!("Слот {i}")
                     };
                     let y = 207. + i as f32 * 77.;
-                    let info = match &self.slots[i] {
-                        Some(r) => format!(
-                            "{label}     /     {}     /     {}",
-                            where_at(r),
-                            clock(r.seconds)
-                        ),
-                        None => format!("{label}     /     Пусто"),
-                    };
-                    if (i == 0 && writing) || (!writing && self.slots[i].is_none()) {
-                        u.center(640., y + 14., &info, 22., FADE);
-                        continue;
+                    let row = self.slots[i].as_ref();
+                    let enabled = if writing { i != 0 } else { row.is_some() };
+                    let clicked = enabled && u.btn(315., y, 650., 62., " ");
+                    let color = if enabled { CREAM } else { FADE };
+                    u.txt(334., y + 20., &label, 20., color);
+                    u.txt(548., y + 20., row.map_or("Пусто", where_at), 20., color);
+                    if let Some(run) = row {
+                        let time = clock(run.seconds);
+                        u.txt(945. - u.width(&time, 20.), y + 20., &time, 20., color);
                     }
-                    if u.btn(315., y, 650., 62., &info) {
+                    if clicked {
                         self.audio.fx("click");
                         if writing {
                             self.save(i);
@@ -421,41 +419,8 @@ impl Game {
             u.center(640., y + 9., self.toast.0, 22., CREAM)
         }
     }
-    /// Hands closing in from both sides of the frame, then the fade to black.
-    fn draw_grab(u: &Ui, g: crate::game::Grab) {
-        let k = g.hands();
-        if k > 0. {
-            let e = 1. - (1. - k).powi(3);
-            let to = |x: f32, y: f32| vec2(u.o.x + x * u.scale, u.o.y + y * u.scale);
-            for side in [-1., 1.] {
-                let wall = if side < 0. { -40. } else { 1320. };
-                let palm = wall - side * 300. * e;
-                for i in 0..4 {
-                    let y = 250. + i as f32 * 62. + if side < 0. { 0. } else { 14. };
-                    let curl = 30. * (i as f32 - 1.5) * e;
-                    let tip_x = palm - side * (150. + 50. * e);
-                    let (a, b) = (to(palm, y), to(tip_x, y + curl));
-                    draw_line(a.x, a.y, b.x, b.y, 50. * u.scale, tint(0x1d1210, 1.));
-                    draw_line(
-                        a.x,
-                        a.y - 14. * u.scale,
-                        b.x,
-                        b.y - 14. * u.scale,
-                        9. * u.scale,
-                        tint(0x6e5242, 0.9),
-                    );
-                }
-                let (a, b) = (to(wall, 230.), to(palm, 230.));
-                draw_line(
-                    a.x,
-                    a.y,
-                    b.x,
-                    b.y + 255. * u.scale,
-                    120. * u.scale,
-                    tint(0x1d1210, 1.),
-                );
-            }
-        }
+    /// The hands are part of the 3D pose. Only fade the image here.
+    fn draw_grab(g: crate::game::Grab) {
         let a = g.dark();
         if a > 0. {
             draw_rectangle(
@@ -535,7 +500,13 @@ impl Game {
         u.rect(145., 148., 490., 1., GOLD, 0.4);
         u.wrap(145., 171., 510., self.run.job().0, 21., CREAM);
         for (i, text) in self.run.clues().iter().rev().take(6).enumerate() {
-            u.txt(145., 258. + i as f32 * 32., text, 17., GOLD)
+            let y = 246. + i as f32 * 36.;
+            u.rect(145., y + 8., 4., 4., GOLD, 0.75);
+            let mut size = 18.;
+            while size > 12. && u.width(text, size) > 485. {
+                size -= 0.5;
+            }
+            u.txt(161., y, text, size, GOLD)
         }
         if u.btn(
             145.,

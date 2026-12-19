@@ -466,6 +466,10 @@ impl Figure {
                     -0.576 * wrist_angle.cos(),
                     0.57 * wrist_angle.sin(),
                 );
+            let k = motion.grip;
+            let elbow = elbow.lerp(vec3(d * 0.42, 1.31, 0.46), k);
+            let wrist = wrist.lerp(vec3(d * 0.28 - 0.10, 1.76, 0.47), k);
+            let reach = reach + (1. - reach) * k;
             self.limb(shoulder, elbow, 0.115, 0.078, CLOTH);
             // Discoloured seams and two rents parallel to the grain of the uniform.
             let cuff = |k: f32, x: f32| shoulder.lerp(elbow, k) + vec3(x, 0., 0.119 - 0.036 * k);
@@ -548,6 +552,7 @@ impl Figure {
 #[derive(Default)]
 pub struct Motion {
     last: Option<(Vec3, f32)>,
+    grip: f32,
     phase: f32,
     walk: f32,
     pursuit: f32,
@@ -591,8 +596,17 @@ impl Motion {
         figure.mesh
     }
 
+    pub fn grab(&mut self, grip: Option<f32>) {
+        self.grip = grip.unwrap_or(0.);
+        if grip.is_some() {
+            self.walk = 0.;
+            self.pursuit = 1.;
+        }
+    }
     pub fn draw(&mut self, pos: Vec3, yaw: f32, t: f32, chase: bool, illumination: f32) {
-        self.advance(pos, t, chase);
+        if self.grip == 0. {
+            self.advance(pos, t, chase);
+        }
         draw_mesh(&self.model(pos, yaw, t, illumination));
     }
 }

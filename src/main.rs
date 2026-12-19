@@ -14,6 +14,7 @@ mod puzzles;
 mod routes;
 mod scene;
 mod story;
+mod surfaces;
 mod ui;
 mod usher;
 mod view;
@@ -56,7 +57,7 @@ async fn main() {
         game.update(dt, &v.blocks);
         v.render(&game.run, game.frame());
         game.overlay(&u, dt);
-        perf.draw();
+        perf.draw(&u);
         if game.exit {
             break;
         }

@@ -75,6 +75,8 @@ pub struct View {
     seat: Vec<Mesh>,
     alice: Alice,
     mat: Material,
+    // The material only retains the raw GPU identifier.
+    _surfaces: Texture2D,
     film: Material,
     blur: Material,
     glow: RenderTarget,
@@ -96,6 +98,7 @@ pub struct Frame {
     pub film: u8,
     /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
     pub quality: u8,
+    pub grip: Option<f32>,
     pub puzzle: bool,
     pub time: f32,
     pub open: f32,
@@ -144,6 +147,9 @@ impl View {
             b.finish(0.61)
         };
         let target = Self::make_target(1);
+        let mat = scene::material();
+        let surfaces = crate::surfaces::atlas();
+        mat.set_texture("Surfaces", surfaces.clone());
         Self {
             foyer,
             hall,
@@ -156,7 +162,8 @@ impl View {
             usher: usher::Motion::default(),
             door: door_leaf(),
             alice: Alice::new(),
-            mat: scene::material(),
+            mat,
+            _surfaces: surfaces,
             film: scene::film(),
             blur: scene::bloom(),
             glow: render_target(480, 270),
@@ -386,6 +393,14 @@ impl View {
                 0.
             };
             let light = (0.19 * (1. - d / 10.).clamp(0., 1.) + beam).min(1.);
+            self.usher.grab(f.grip);
+            let light = if f.grip.is_some() {
+                0.96
+            } else if f.peek {
+                light.max(0.52)
+            } else {
+                light
+            };
             self.usher
                 .draw(vec3(p.x, 0., p.y), f.danger.yaw, t, f.danger.chase, light);
         } else {
@@ -482,7 +497,11 @@ impl View {
             vec4(
                 if f.reduced { 0. } else { t },
                 f.title as u8 as f32,
-                f.brightness,
+                if f.peek {
+                    (f.brightness + 0.37).min(1.)
+                } else {
+                    f.brightness
+                },
                 f.film as f32,
             ),
         );

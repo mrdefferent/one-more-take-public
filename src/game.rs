@@ -154,6 +154,9 @@ impl Game {
     }
     /// Short description of what is on screen, for the frame-time log.
     pub fn label(&self) -> String {
+        if self.catch.is_some() {
+            return "захват".into();
+        }
         match &self.page {
             Page::Title => "титульный экран".into(),
             Page::Play => format!("игра, зона {}", self.run.zone()),
@@ -298,6 +301,7 @@ impl Game {
             peek: self.nook.is_some(),
             film: self.look,
             quality: self.prefs.quality.min(2),
+            grip: self.catch.map(|g| g.hands()),
             puzzle: matches!(self.page, Page::Puzzle(_)),
             open: self.open,
             scare: self.scare,
@@ -739,16 +743,15 @@ impl Grab {
     }
     /// Camera eye, view direction, and the usher's position and yaw.
     pub fn view(&self, reduced: bool) -> (Vec3, Vec3, Vec2, f32) {
-        let head = vec3(self.face.x, 1.46, self.face.y);
-        let to = (head - self.eye).normalize_or_zero();
-        let dir = if to == Vec3::ZERO {
-            self.dir
-        } else {
-            self.dir.lerp(to, self.turn()).normalize_or_zero()
-        };
-        let toward = (self.face - self.eye.xz()).normalize_or_zero();
-        let stand = self.eye.xz() + toward * 0.62;
-        let pos = self.face.lerp(stand, self.lunge());
+        let delta = self.face - self.eye.xz();
+        let toward = delta
+            .try_normalize()
+            .or_else(|| self.dir.xz().try_normalize())
+            .unwrap_or(Vec2::NEG_Y);
+        // The mask projects 0.53 m ahead of the root. Track the mask rather
+        // than the feet, and keep the camera outside its front surface.
+        let distance = 1.28 - 0.43 * self.lunge();
+        let pos = self.eye.xz() + toward * distance;
         let off = self.eye.xz() - pos;
         let mut eye = self.eye;
         if !reduced {
@@ -761,6 +764,10 @@ impl Grab {
         }
         // Once the jaw closes the grip drags the camera down.
         eye.y -= ((self.t - 1.0).max(0.) * 0.5).min(0.35);
+        eye.y += (1.74 - self.eye.y) * self.turn();
+        let center = pos - toward * 0.52 + vec2(toward.y, -toward.x) * 0.103;
+        let to = (vec3(center.x, 1.84, center.y) - eye).normalize_or_zero();
+        let dir = self.dir.lerp(to, self.turn()).try_normalize().unwrap_or(to);
         (eye, dir, pos, off.x.atan2(off.y))
     }
 }
@@ -853,8 +860,8 @@ mod grab_tests {
         }
         g.t = 1.2;
         let (_, _, pos, yaw) = g.view(true);
-        assert!((pos.distance(eye.xz()) - 0.62).abs() < 0.01);
-        // He faces the camera (towards -z from his spot at z=3.62).
+        assert!((pos.distance(eye.xz()) - 0.85).abs() < 0.01);
+        // He faces the camera (towards -z from his spot at z=3.85).
         assert!(yaw.cos() < -0.99);
         assert_eq!(Grab::new(eye, Vec3::Z, Vec2::ZERO).dark(), 0.);
         g.t = 2.1;

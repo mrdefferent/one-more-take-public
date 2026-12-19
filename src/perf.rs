@@ -37,7 +37,7 @@ impl Perf {
             }
         }
     }
-    pub fn draw(&self) {
+    pub fn draw(&self, u: &crate::ui::Ui) {
         if !self.shown || self.recent.is_empty() {
             return;
         }
@@ -53,7 +53,7 @@ impl Perf {
             slow,
             self.recent.len()
         );
-        draw_rectangle(8., 8., 520., 26., Color::new(0., 0., 0., 0.62));
-        draw_text(&text, 14., 27., 20., Color::new(0.75, 1., 0.75, 1.));
+        u.rect(8., 8., u.width(&text, 18.) + 18., 29., 0x090808, 0.75);
+        u.txt(16., 12., &text, 18., 0xbfffbf);
     }
 }
