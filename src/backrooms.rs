@@ -213,7 +213,15 @@ fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
             b.box3(xx, 0.865, dz, 0.515, 1.57, 0.07, 0x66817b);
             b.box3(xx, 2.01, dz, 0.515, 0.22, 0.07, 0x66817b);
             for i in 0..4 {
-                b.box3(xx, 1.6925 + i as f32 * 0.055, dz, 0.515, 0.025, 0.04, 0x66817b);
+                b.box3(
+                    xx,
+                    1.6925 + i as f32 * 0.055,
+                    dz,
+                    0.515,
+                    0.025,
+                    0.04,
+                    0x66817b,
+                );
             }
             b.glow(xx, 1.78, z - s * 0.285, 0.46, 0.34, 0.012, 0x8fc598);
         } else {
@@ -896,8 +904,8 @@ pub fn build(b: &mut Builder) {
     traces(b);
     lockers(b, 35., 1.53, -1.);
     lockers(b, 45., 1.53, -1.);
-    lockers(b, 37., -20.45, 1.);
-    lockers(b, 47., -20.45, 1.);
+    lockers(b, 37., -20.45, -1.);
+    lockers(b, 47., -20.45, -1.);
     noise_machine(b, 37.6, -12., -1.);
     noise_machine(b, 42.4, -23., 1.);
     generator(b);

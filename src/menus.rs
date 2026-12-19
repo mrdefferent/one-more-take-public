@@ -446,7 +446,7 @@ impl Game {
     }
     fn hud(&self, u: &Ui) {
         let r = &self.run;
-        if self.hidden {
+        if self.nook.is_some() {
             u.rect(436., 660., 408., 40., 0x09060a, 0.62);
             u.center(640., 666., "В шкафу     /     E    Выйти", 22., GOLD);
             return;
