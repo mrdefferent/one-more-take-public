@@ -100,19 +100,20 @@ impl Figure {
         }
     }
 
-    fn mask(&mut self, neck: Vec3, t: f32, pursuit: f32) {
+    fn mask(&mut self, neck: Vec3, t: f32, pursuit: f32, grip: f32) {
         // The head turns quickly to listen, then hangs still. During a chase
         // the shoulders keep moving while the face stays level with the player.
         let start = (t * 0.171).fract();
         let listen = (start * 54.).min(1.) * ((0.51 - start) * 3.9).clamp(0., 1.);
-        let tilt = -0.09 - (1. - pursuit) * 0.29 * listen;
+        let split = ((grip - 0.45) * 4.).clamp(0., 1.);
+        let tilt = -0.09 - 0.39 * split - (1. - pursuit) * 0.29 * listen;
         let yaw = (1. - pursuit) * (0.36 * (t * 1.47).sin() - 0.39 * listen);
         let nod = 0.29 - 0.19 * pursuit + 0.064 * (t * 2.1).sin() - 0.17 * listen;
         let rot =
             Quat::from_rotation_y(yaw) * Quat::from_rotation_z(tilt) * Quat::from_rotation_x(nod);
         let at = |x, y, z| neck + rot * vec3(x, y, z);
         let ring = |h, z, w, d| [at(0., h, z), rot * Vec3::X * w, rot * Vec3::Z * d];
-        let jaw = 0.005 + 0.018 * pursuit + 0.006 * (t * 3.3).sin();
+        let jaw = 0.005 + 0.079 * split + 0.018 * pursuit + 0.006 * (t * 3.3).sin();
         let chin = ring(-0.099 - jaw, 0.04, 0.084, 0.08);
         let cheek = ring(0.039, 0.012, 0.127, 0.139);
         let brow = ring(0.158, 0.005, 0.132, 0.15);
@@ -183,26 +184,49 @@ impl Figure {
                 panel([socket, ridge, e(0.112, 0.12, 0.139), e(0., 0.153, 0.158)]),
                 0x52433d,
             );
-            if d < 0. {
-                self.face(panel([cheek, temple, ridge, socket]), 0x86766a);
-                self.limb(temple, e(0.067, 0.074, 0.16), 0.004, 0.002, INK);
-                self.limb(e(0.067, 0.074, 0.16), cheek, 0.002, 0.003, INK);
-            } else {
-                let x = 0.052 + 0.009 * yaw.sin();
-                self.face(
-                    [
-                        e(x - 0.005, 0.076, 0.163),
-                        e(x, 0.07, 0.163),
-                        e(x + 0.007, 0.076, 0.163),
-                        e(x, 0.082, 0.163),
-                    ],
-                    0xd7ccaa,
+            // Deep hollow orbit, porcelain rim and an off-centre, recessed iris.
+            let orbit = |y: f32, w: f32, h: f32, z: f32| {
+                [e(0.061, y, z), rot * Vec3::X * w, rot * Vec3::Y * h]
+            };
+            let y = 0.079 + d * 0.009;
+            self.band(
+                orbit(y, 0.051, 0.033, 0.153),
+                orbit(y, 0.039, 0.025, 0.171),
+                12,
+                0x664939,
+            );
+            self.band(
+                orbit(y, 0.039, 0.025, 0.171),
+                orbit(y, 0., 0., 0.172),
+                12,
+                INK,
+            );
+            self.band(
+                orbit(y, 0.012, 0.012 + split * 0.006, 0.173),
+                orbit(y, 0., 0., 0.177),
+                10,
+                0xb8ab93,
+            );
+            self.band(
+                orbit(y, 0.006, 0.011, 0.178),
+                orbit(y, 0., 0., 0.18),
+                8,
+                INK,
+            );
+            for k in 0..3 {
+                let x = 0.037 + k as f32 * 0.018;
+                self.limb(
+                    e(x, y - 0.018, 0.165),
+                    e(x + 0.009, -0.004 - k as f32 * 0.012, 0.157),
+                    0.002,
+                    0.0002,
+                    STAIN,
                 );
             }
-            let split = e(0.079, 0.015, 0.148);
-            self.limb(cheek, split, 0.004, 0.002, 0x533834);
-            self.limb(split, e(0.065, -0.065, 0.126), 0.003, 0., STAIN);
-            self.limb(split, e(0.095, 0.016, 0.113), 0.0018, 0., INK);
+            let fracture = e(0.079, 0.015, 0.148);
+            self.limb(cheek, fracture, 0.004, 0.002, 0x533834);
+            self.limb(fracture, e(0.065, -0.065, 0.126), 0.003, 0., STAIN);
+            self.limb(fracture, e(0.095, 0.016, 0.113), 0.0018, 0., INK);
             // A narrow vertical wound widens on the inhale.
             let w = 0.027 + jaw * 0.56;
             self.face(
@@ -223,12 +247,12 @@ impl Figure {
                 ]),
                 INK,
             );
-            for i in 0..4 {
-                let y = -0.023 - i as f32 * 0.012 + d * 0.003;
-                let x = w * (0.81 - 0.087 * i as f32);
+            for i in 0..8 {
+                let y = -0.013 - i as f32 * (0.010 + 0.006 * split) + d * 0.003;
+                let x = w * (0.81 - 0.058 * i as f32);
                 self.face(
                     panel([
-                        e(x - 0.009, y - 0.006, 0.166),
+                        e(x - 0.016 - 0.008 * (i as f32 * 2.).sin(), y - 0.009, 0.166),
                         e(x, y - 0.007, 0.163),
                         e(x, y + 0.002, 0.163),
                         e(x - 0.004, y, 0.166),
@@ -543,7 +567,7 @@ impl Figure {
             ],
             0.057,
         );
-        self.mask(neck, t, run);
+        self.mask(neck, t, run, motion.grip);
     }
 }
 

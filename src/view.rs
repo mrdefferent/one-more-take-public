@@ -75,6 +75,7 @@ pub struct View {
     seat: Vec<Mesh>,
     alice: Alice,
     mat: Material,
+    prints: crate::prints::Prints,
     surfaces: crate::surfaces::Tiles,
     film: Material,
     blur: Material,
@@ -97,6 +98,8 @@ pub struct Frame {
     pub film: u8,
     /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
     pub quality: u8,
+    pub visitors: [Option<Vec2>; 2],
+    pub flash: f32,
     pub grip: Option<f32>,
     pub puzzle: bool,
     pub time: f32,
@@ -162,6 +165,7 @@ impl View {
             door: door_leaf(),
             alice: Alice::new(),
             mat,
+            prints: crate::prints::Prints::new(),
             surfaces,
             film: scene::film(),
             blur: scene::bloom(),
@@ -280,7 +284,7 @@ impl View {
             ),
         );
         // Fluorescent tubes fail locally as the patrol passes underneath.
-        let shadow = if r.haunt() && !f.title && !f.reduced {
+        let shadow = if r.haunt() && !r.usher_gone && !f.title && !f.reduced {
             f.danger.pos
         } else {
             vec2(-80., 0.)
@@ -313,7 +317,7 @@ impl View {
                 (f.quality > 0) as u8 as f32,
                 detail as u8 as f32,
                 playing as u8 as f32,
-                0.,
+                f.flash,
             ),
         );
         gl_use_material(&self.mat);
@@ -369,6 +373,7 @@ impl View {
                 }
             }
         }
+        self.prints.room(wing, eye, f.flash, &f.visitors, t);
         gl_use_default_material();
         if !wing && !f.title && (eye.z > -6.6 || f.open > 0.) {
             self.alice.draw(
@@ -382,7 +387,7 @@ impl View {
         if playing {
             self.reel.project(f.exposure, f.reduced);
         }
-        if !f.title && r.haunt() {
+        if !f.title && r.haunt() && !r.usher_gone {
             let p = f.danger.pos;
             let delta = vec3(p.x, 1.46, p.y) - eye;
             let d = delta.length();
@@ -395,7 +400,7 @@ impl View {
             let light = (0.19 * (1. - d / 10.).clamp(0., 1.) + beam).min(1.);
             self.usher.grab(f.grip);
             let light = if f.grip.is_some() {
-                0.96
+                0.35 + 0.65 * f.grip.unwrap_or_default().min(0.64) * 1.56
             } else if f.peek {
                 light.max(0.52)
             } else {

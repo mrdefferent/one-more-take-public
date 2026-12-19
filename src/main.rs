@@ -8,6 +8,7 @@ mod hall;
 mod hunt;
 mod negative;
 mod perf;
+mod prints;
 mod puzzles;
 #[cfg(test)]
 mod routes;
@@ -36,6 +37,7 @@ fn conf() -> macroquad::conf::Conf {
 }
 #[macroquad::main(conf)]
 async fn main() {
+    macroquad::rand::srand((macroquad::miniquad::date::now() * 1_000_000.) as u64);
     let mut u = Ui::new();
     u.resize();
     clear_background(BLACK);

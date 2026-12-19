@@ -265,8 +265,6 @@ pub struct Audio {
     voice_gain: f32,
     tension: f32,
     zone: u8,
-    incident_in: f32,
-    incident: usize,
     rng: Noise,
     left: bool,
     step_in: f32,
@@ -319,8 +317,6 @@ impl Audio {
             voice_gain: 0.,
             tension: 0.,
             zone: 0,
-            incident_in: 5.,
-            incident: 0,
             rng: Noise(0x15c336),
             left: true,
             step_in: 0.,
@@ -343,7 +339,6 @@ impl Audio {
         self.voice_in -= dt;
         if zone != self.zone {
             self.zone = zone;
-            self.incident_in = 23. + self.rng.next() * 6.;
             if zone < 2 {
                 for name in INCIDENTS.into_iter().chain([
                     "boot_left",
@@ -419,15 +414,18 @@ impl Audio {
             }
             self.gains[i] = next;
         }
-
-        if zone == 3 && self.tension < 0.1 {
-            self.incident_in -= dt;
-            if self.incident_in <= 0. {
-                // Never play the same noise twice in a row.
-                let offset = if self.rng.next() < 0. { 1 } else { 2 };
-                self.incident = (self.incident + offset) % INCIDENTS.len();
-                self.fx(INCIDENTS[self.incident]);
-                self.incident_in = 35. + self.rng.next() * 12.;
+    }
+    pub fn local(&mut self, key: &str, gain: f32) {
+        let volume = self.effects_gain * gain.clamp(0., 1.);
+        if volume > 0. {
+            if let Some(sound) = self.effect(key) {
+                play_sound(
+                    sound,
+                    PlaySoundParams {
+                        looped: false,
+                        volume,
+                    },
+                );
             }
         }
     }

@@ -1,7 +1,7 @@
 use super::*;
 // Cue offsets in seconds from the start of the capture animation.
-const CRACK: f32 = 1.;
-const RASP: f32 = 1.08;
+const CRACK: f32 = 0.65;
+const RASP: f32 = 0.72;
 const SILENCE: f32 = 2.55;
 const END: f32 = 3.5;
 impl Game {
@@ -10,6 +10,7 @@ impl Game {
         g.t += dt;
         if g.t >= CRACK && !g.cracked {
             g.cracked = true;
+            self.audio.fx("shock");
             self.audio.fx("crack")
         }
         if g.t >= RASP && !g.rasped {
@@ -30,8 +31,6 @@ impl Game {
 }
 /// The capture: the camera whips round to the usher, his face lunges in, the jaw cracks,
 /// the picture drops and goes black, then everything falls silent before the death screen.
-/// Timeline (seconds): 0-0.28 turn, 0.28-1.0 lunge, 1.0 crack, 1.08 rasp, 1.0-2.0 fade,
-/// 2.55 silence, 3.5 death screen.
 #[derive(Clone, Copy)]
 pub struct Grab {
     pub t: f32,
@@ -60,7 +59,7 @@ impl Grab {
     }
     /// 0 -> 1, slow start and a violent finish.
     fn lunge(&self) -> f32 {
-        let u = ((self.t - 0.28) / 0.72).clamp(0., 1.);
+        let u = ((self.t - 0.48) / 0.21).clamp(0., 1.);
         u * u * u
     }
     /// Screen blackness, 0 -> 1 between 1.0 s and 2.0 s.
@@ -69,7 +68,7 @@ impl Grab {
     }
     /// How far the hands have closed in, 0 -> 1.
     pub fn hands(&self) -> f32 {
-        ((self.t - 0.62) / 0.5).clamp(0., 1.)
+        ((self.t - 0.48) / 0.31).clamp(0., 1.)
     }
     /// Camera eye, view direction, and the usher's position and yaw.
     pub fn view(&self, reduced: bool) -> (Vec3, Vec3, Vec2, f32) {
@@ -80,12 +79,12 @@ impl Grab {
             .unwrap_or(Vec2::NEG_Y);
         // The mask projects 0.53 m ahead of the root. Track the mask rather
         // than the feet, and keep the camera outside its front surface.
-        let distance = 1.28 - 0.43 * self.lunge();
+        let distance = 1.64 - 0.79 * self.lunge();
         let pos = self.eye.xz() + toward * distance;
         let off = self.eye.xz() - pos;
         let mut eye = self.eye;
         if !reduced {
-            let k = 0.004 + 0.02 * self.lunge();
+            let k = 0.008 * (1. - ((self.t - 0.69).abs() * 8.).min(1.));
             eye += vec3(
                 (self.t * 61.).sin(),
                 (self.t * 53.).cos(),

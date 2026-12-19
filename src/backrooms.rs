@@ -237,8 +237,7 @@ fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
         let xx = x + j as f32 * 0.55;
         let dz = z + s * 0.34;
         if j == 0 {
-            // Door with five real horizontal gaps. The green glow sits behind them,
-            // so from the corridor it still reads as strips of light.
+            // Real gaps with an unlit interior.
             b.mat(Mat::Rust)
                 .box3(xx, 0.865, dz, 0.515, 1.57, 0.07, 0x66817b);
             b.mat(Mat::Rust)
@@ -254,7 +253,6 @@ fn lockers(b: &mut Builder, x: f32, z: f32, s: f32) {
                     0x66817b,
                 );
             }
-            b.glow(xx, 1.78, z - s * 0.285, 0.46, 0.34, 0.012, 0x8fc598);
         } else {
             b.mat(Mat::Rust).box3(xx, 1.1, dz, 0.515, 2.04, 0.07, JADE);
             for i in 0..5 {
@@ -474,19 +472,6 @@ fn archive(b: &mut Builder) {
         for y in [1.59, 2.19] {
             b.mat(Mat::Paper)
                 .box3(x, y, -4.757, 0.475, 0.524, 0.023, PAPER);
-            b.box3(x, y + 0.033, -4.734, 0.407, 0.397, 0.022, 0x4b4143);
-            for dx in [-0.094, 0.094] {
-                b.box3(x + dx, y - 0.084, -4.71, 0.15, 0.162, 0.021, BLACK);
-                b.box3(
-                    x + dx,
-                    y + 0.061,
-                    -4.706,
-                    0.099,
-                    0.118,
-                    0.024,
-                    if dx > 0. && j == 2 { BLACK } else { 0xb4a58f },
-                );
-            }
             b.box3(x, y + 0.216, -4.72, 0.031, 0.03, 0.104, RED);
         }
     }
@@ -677,7 +662,7 @@ fn cutting_room(b: &mut Builder) {
     lamp(b, 45.2, -10.2, 0xd45044, 4.7);
     desk(b, 52., -15.374, 4.24);
     b.box3(52., 0.938, -15.37, 1.62, 0.1, 0.73, BLACK);
-    b.glow(52., 0.996, -15.37, 1.525, 0.025, 0.679, 0xc7debe);
+    b.glow(52., 0.996, -15.37, 1.525, 0.025, 0.679, 0x617165);
     for x in [50.57, 53.43] {
         b.mat(Mat::Metal).cyl(x, 0.984, -15.4, 0.346, 0.19, IRON);
         b.mat(Mat::Metal).cyl(x, 1.085, -15.4, 0.362, 0.03, STEEL);
@@ -695,27 +680,13 @@ fn cutting_room(b: &mut Builder) {
         }
     }
     b.box3(52., 1.028, -15.31, 2.34, 0.028, 0.173, BLACK);
-    for j in 0..13 {
-        b.box3(
-            51.04 + j as f32 * 0.16,
-            1.047,
-            -15.31,
-            0.125,
-            0.017,
-            0.112,
-            if j == 6 { RED } else { 0x696d68 },
-        );
-    }
     // The editing viewer and ruler.
     b.mat(Mat::Metal)
         .box3(52., 1.573, -15.702, 1.104, 0.779, 0.297, IRON);
     b.mat(Mat::Metal)
         .box3(52., 1.209, -15.74, 0.529, 0.636, 0.222, IRON);
     b.box3(52., 1.576, -15.534, 0.989, 0.661, 0.066, BLACK);
-    b.glow(52., 1.57, -15.494, 0.877, 0.559, 0.033, 0xa5bcb5);
-    b.box3(52., 1.48, -15.458, 0.177, 0.378, 0.074, 0x37353a);
-    b.rail(52., 1.705, -15.48, 52., 1.705, -15.375, 0.106, BLACK);
-    b.light(52., 1.8, -15.01, 2.7, 0xc1f3fb, 0.73);
+    b.light(52., 1.8, -15.01, 2.7, 0xc1f3fb, 0.36);
     shelves(b, 45.27, -15.16, true);
     shelves(b, 45.27, -12.58, true);
     // Racks of unspooled film strips hung to dry. A continuous cut-out
@@ -772,12 +743,12 @@ fn pumps(b: &mut Builder) {
         (33.08, RED, "КРАСНЫЙ   5"),
         (34.82, 0xdcaf3d, "ЖЁЛТЫЙ   3"),
     ] {
-        b.cyl(x, 2.06, -25.52, 0.189, 3., c);
+        b.mat(Mat::Metal).cyl(x, 2.06, -25.52, 0.189, 3., c);
         for y in [1.03, 1.326, 2.67, 3.39] {
             b.mat(Mat::Metal).cyl(x, y, -25.52, 0.23, 0.098, STEEL);
         }
-        b.box3(x, 2., -25.314, 1.488, 0.45, 0.069, c);
-        b.sign(x, 2., -25.264, 1.35, 0.331, 0., label, PAPER, BLACK);
+        b.box3(x, 2., -25.314, 1.62, 0.45, 0.069, c);
+        b.sign(x, 2., -25.264, 1.45, 0.38, 0., label, PAPER, BLACK);
         b.mat(Mat::Metal)
             .rail(x, 1.18, -25.52, x, 1.18, -25.193, 0.234, IRON);
         b.mat(Mat::Paper)

@@ -10,7 +10,10 @@ use crate::{
 };
 use bevy_ecs::prelude::{Schedule, World};
 use macroquad::prelude::*;
+mod encounters;
+pub use encounters::RELOAD;
 pub struct Game {
+    pub events: encounters::Encounters,
     pub run: Run,
     pub page: Page,
     pub prefs: Settings,
@@ -71,6 +74,7 @@ impl Game {
             audio: Audio::new().await,
             nook: None,
             look: film,
+            events: Default::default(),
             catch: None,
             pinned: false,
             bag: 0.,
@@ -101,6 +105,8 @@ impl Game {
     }
     pub fn begin(&mut self, r: Run) {
         self.run = r;
+        self.events = Default::default();
+        self.events.grace = 2.;
         self.page = Page::Play;
         self.nook = None;
         self.catch = None;
@@ -213,7 +219,7 @@ impl Game {
             Stage::Warn => self.cue = Some((0.54, "fold_right")),
             Stage::Tape => {
                 self.scare = 2.8;
-                self.cue = Some((1.17, "drag_right"));
+                self.cue = None;
                 hunt::reset_at(&mut self.world, self.run.pos())
             }
             Stage::FindNote => self.audio.fx("breath"),
@@ -272,7 +278,16 @@ impl Game {
             danger.chase = true;
             zoom = g.t > 0.28;
         }
+        if self.run.usher_gone {
+            danger = Threat::default();
+        }
         Frame {
+            visitors: self.events.visitors,
+            flash: if self.prefs.reduced {
+                0.
+            } else {
+                self.events.flash / 0.16
+            },
             eye,
             dir,
             time: self.time,
@@ -314,14 +329,14 @@ impl Game {
             return;
         }
         let danger = *self.world.resource::<Threat>();
-        let dist = if self.run.haunt() {
+        let dist = if self.run.haunt() && !self.run.usher_gone {
             self.run.pos().distance(danger.pos)
         } else {
             999.
         };
         let zone = if self.title() {
             0
-        } else if self.run.haunt() && danger.chase {
+        } else if self.run.haunt() && !self.run.usher_gone && danger.chase {
             4
         } else {
             self.run.zone()
@@ -402,11 +417,18 @@ impl Game {
         self.alarm -= dt;
         if self.alarm <= 0. {
             if self.run.stage == Stage::Phone {
-                self.audio.fx("phone");
+                self.audio.local(
+                    "phone",
+                    (1. - self.run.pos().distance(vec2(5.9, 0.8)) / 16.).max(0.18),
+                );
                 self.alarm = 5.2
             }
             if self.run.stage == Stage::Alarm && self.run.zone() == 3 {
-                self.audio.fx("metal");
+                let source = vec2(54.6, -30.);
+                let gain = (1. - self.run.pos().distance(source) / 23.).max(0.);
+                let blocked = blocks.iter().any(|b| b.cuts(self.run.pos(), source));
+                self.audio
+                    .local("metal", gain * if blocked { 0.22 } else { 0.72 });
                 self.alarm = 3.4
             }
         }
@@ -531,6 +553,7 @@ impl Game {
                         self.toast = ("Машина гремит", 1.4)
                     }
                     _ if self.run.haunt()
+                        && !self.run.usher_gone
                         && danger.chase
                         && dist < 5.3
                         && !blocks.iter().any(|b| b.cuts(self.run.pos(), danger.pos))
@@ -557,6 +580,8 @@ impl Game {
                                 0.
                             };
                             self.quiet = 0.;
+                            self.events.visitors = [None; 2];
+                            self.events.grace = 2.;
                             self.cue = None;
                             self.footfall = 0.;
                             self.target = None;
@@ -585,13 +610,20 @@ impl Game {
                 }
             }
         }
-        if self.run.haunt() {
+        self.encounter_tick(
+            dt,
+            blocks,
+            !changed && is_mouse_button_pressed(MouseButton::Left),
+        );
+        if self.run.haunt() && !self.run.usher_gone && self.events.stun <= 0. {
             self.world.insert_resource(Sense {
                 player: self.run.pos(),
                 look: view.xz(),
                 dt,
                 active: true,
-                noise: if delta == 0. {
+                noise: if self.events.jolt > 0. {
+                    15.
+                } else if delta == 0. {
                     0.
                 } else if crouch {
                     0.30
@@ -624,7 +656,7 @@ impl Game {
             if threat.caught {
                 let face = threat.pos;
                 self.catch = Some(Grab::new(self.eye(), view, face));
-                self.audio.fx("shock");
+                self.audio.hush_all();
             }
         }
     }

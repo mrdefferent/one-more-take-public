@@ -419,6 +419,7 @@ pub fn material() -> Material {
         float id=ao;
         float extra=step(id,10.5)*(1.-baked.w);
         vec4 texel=texture2D(Texture,uv);
+        if(abs(id-254.)<.25 && texel.a<.48) discard;
         vec3 pattern=texel.rgb;
         bool large=id<1.5 || abs(id-4.)<.25 || (id>6.5 && id<9.5);
         if(Detail.x>.5 && large){
@@ -442,21 +443,25 @@ pub fn material() -> Material {
             float metal=step(4.5,id)*step(id,6.5);
             float grain=sin(q.y*147.+2.*sin(q.x*4.)+sin(q.y*31.));
             float pit=hash(floor(pos*51.))-.5;
+            // Neighbouring height samples add directional surface relief under the torch.
+            vec2 dx=vec2(.0078,0.);
+            vec2 slope=vec2(texture2D(Texture,uv+dx).g,texture2D(Texture,uv+dx.yx).g)-pattern.gg;
             float bump=(mix(pit,grain*.45,wood)+(pattern.g-.82)*2.)*(1.-smoothstep(2.,7.,d));
             vec3 axis=abs(n.y)>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);
-            n=normalize(n+axis*bump*.065);
+            vec3 tangent=abs(n.x)>.6?vec3(0.,0.,1.):vec3(1.,0.,0.);
+            n=normalize(n+axis*(bump*.04-slope.y*.83)-tangent*slope.x*.83);
             float diffuse=max(dot(n,V),0.);
             vec3 H=normalize(V+normalize(V+vec3(.07,-.05,0.)/d));
-            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.018,.085,metal)*(1.-velvet);
+            spec=pow(max(dot(n,H),0.),mix(15.,64.,metal))*mix(.024,.17,metal)*(1.-velvet);
             spec+=.028*velvet*pow(1.-diffuse,3.);
             relief=1.+bump*.075;
             lamp*=.42+.58*diffuse;
         }
 #endif
 
-        light+=vec3(1.,.943,.806)*lamp*1.31/(1.+.043*d*d);
+        light+=vec3(1.,.943,.806)*lamp*1.07/(1.+.043*d*d);
         vec3 paint=base*albedo;
-        float grain=(hash(floor(pos*79.))-.5)*.13+(hash(floor(pos*17.))-.5)*.06;
+        float grain=(hash(floor(pos*79.))-.5)*.035;
         vec3 result=paint*light*(1.+grain)*relief+spec*lamp/(1.+.067*d*d);
         if(Detail.y>.5){
             float beam=smoothstep(.974,.999,cosine)*Beam.w;
@@ -476,6 +481,10 @@ pub fn material() -> Material {
                 result+=vec3(.007,.008,.009)*fade*d*.125;
             }
         }
+        result+=paint*vec3(.92,.97,1.)*Detail.w*3.6/(1.+.16*d*d);
+        // Soft shoulder preserves detail on the backlit editing table.
+        vec3 over=max(result-.71,vec3(0.));
+        result-=over-over/(1.+3.45*over);
         float fog=1.-exp(-Air.w*d*d);
         gl_FragColor=vec4(mix(result,Air.rgb,fog)+.006,abs(id-11.)<.25?texel.a:1.);
       }"#,
@@ -509,33 +518,27 @@ pub fn visible(blocks: &[Block], eye: Vec3, target: Vec3) -> bool {
 
 // One screen pass for optical fall-off and low-contrast film grain.
 pub fn film() -> Material {
-    load_material(ShaderSource::Glsl{
-        vertex:r#"#version 100
+    load_material(
+        ShaderSource::Glsl {
+            vertex: r#"#version 100
         attribute vec3 position;
         attribute vec2 texcoord;
         uniform mat4 Model, Projection;
         varying mediump vec2 uv;
         void main(){uv=texcoord;gl_Position=Projection*Model*vec4(position,1.0);}"#,
-        fragment:r#"#version 100
+            fragment: r#"#version 100
         precision highp float;
         varying mediump vec2 uv;
         uniform sampler2D Texture;
         uniform sampler2D Glow; uniform vec4 Scene;
         uniform vec4 Look;
         uniform vec4 Fx;
-        float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
         void main(){
             float mode=Scene.w;
             float on=mode>1.5?step(.5,uv.x):step(.5,mode);
-            float live=Look.w*on;
-            float fr=floor(Scene.x*24.);
             vec2 px=Look.yz;
-            // gate weave: the print never sits perfectly still in the projector
-            vec2 puv=uv+live*vec2(h11(fr)-.5,h11(fr+7.)-.5)*vec2(.0014,.0018);
-            // lens fringing, only towards the edges
-            vec2 c=puv-.5;
-            vec2 ca=c*dot(c,c)*.011*on;
-            vec3 col=vec3(texture2D(Texture,puv+ca).r,texture2D(Texture,puv).g,texture2D(Texture,puv-ca).b);
+            vec2 puv=uv;
+            vec3 col=texture2D(Texture,uv).rgb;
             vec3 glow=vec3(0.),mist=col;
             if(Fx.x>.5){
                 glow=texture2D(Glow,puv).rgb;
@@ -553,22 +556,24 @@ pub fn film() -> Material {
             vec2 v=uv-.5;
             float vignette=1.-smoothstep(.05,.47,dot(v,v))*mix(.55,.68,on);
             float mask=1.-smoothstep(.04,.67,uv.x);
-            float g1=fract(52.982*fract(dot(floor(gl_FragCoord.xy)+floor(Scene.x*12.),vec2(.06711056,.00583715))))-.5;
-            float g2=fract(52.982*fract(dot(floor(gl_FragCoord.xy*.7)+fr*17.,vec2(.06711056,.00583715))))-.5;
-            float grain=mix(g1*.021,g2*(.030+.040*(1.-abs(lum*2.-1.))),on);
             col*=vignette;
             col=pow(max(col,vec3(0.)),vec3(1.0+(.48-Scene.z)*.52));
             col=mix(col,vec3(.035,.014,.019),Scene.y*(.19+.67*mask));
-            col*=1.+live*(h11(fr+11.)-.5)*.035;
-            col+=live*step(.94,h11(fr*1.7))*step(.5,h11(fr+9.))*.07*(1.-smoothstep(0.,.0014,abs(uv.x-h11(fr+3.))));
-            vec3 dust=fract(vec3(floor(uv*vec2(640.,360.)),fr)*vec3(.1031,.1030,.0973));
-            dust+=dot(dust,dust.yxz+33.33);
-            col+=live*step(.99993,fract((dust.x+dust.y)*dust.z))*.071;
-            col+=grain;
-            col+=on*vec3(.012,.013,.016)*(1.-lum);
             col=mix(col,vec3(.92),step(abs(uv.x-.5),px.x*.8)*step(1.5,mode));
             gl_FragColor=vec4(col,1.);
-        }"#},MaterialParams{textures:vec!["Glow".into()],uniforms:vec![UniformDesc::new("Scene",UniformType::Float4),UniformDesc::new("Look",UniformType::Float4),UniformDesc::new("Fx",UniformType::Float4)],..Default::default()}).unwrap()
+        }"#,
+        },
+        MaterialParams {
+            textures: vec!["Glow".into()],
+            uniforms: vec![
+                UniformDesc::new("Scene", UniformType::Float4),
+                UniformDesc::new("Look", UniformType::Float4),
+                UniformDesc::new("Fx", UniformType::Float4),
+            ],
+            ..Default::default()
+        },
+    )
+    .unwrap()
 }
 #[test]
 #[ignore = "local CPU benchmark, no label textures"]

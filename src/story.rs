@@ -51,6 +51,16 @@ pub struct Run {
     pub ending: u8,
     pub selected: usize,
     pub deaths: u32,
+    #[serde(default)]
+    pub usher_gone: bool,
+    #[serde(default)]
+    pub exposed: u8,
+    #[serde(default)]
+    pub startled: bool,
+    #[serde(default)]
+    pub charge: f32,
+    #[serde(default)]
+    pub usher_hits: u8,
 }
 impl Default for Run {
     fn default() -> Self {
@@ -73,6 +83,11 @@ impl Default for Run {
             ending: 0,
             selected: 0,
             deaths: 0,
+            usher_gone: false,
+            exposed: 0,
+            startled: false,
+            charge: 0.,
+            usher_hits: 0,
         }
     }
 }

@@ -20,6 +20,45 @@ impl Game {
             u.center(640., 666., "В шкафу     /     E    Выйти", 22., GOLD);
             return;
         }
+        if r.zone() == 3 {
+            let k = u.scale;
+            let y = 589. + r.charge * 13.;
+            draw_texture_ex(
+                &u.flash,
+                u.o.x + 1001. * k,
+                u.o.y + y * k,
+                Color::from_hex(0xaba9a6),
+                DrawTextureParams {
+                    dest_size: Some(vec2(284., 167.) * k),
+                    ..Default::default()
+                },
+            );
+            let c = if r.charge > 0. { 0xa74e32 } else { 0x89bb8a };
+            u.rect(
+                1101.,
+                628. + r.charge * 13.,
+                49. * (1. - r.charge / crate::game::RELOAD).clamp(0., 1.),
+                4.,
+                c,
+                1.,
+            );
+            u.txt(1037., 664., "ЛКМ   /   Вспышка", 18., CREAM);
+            if self.events.jolt > 0. && !self.prefs.reduced {
+                let a = (self.events.jolt * 5.).min(1.);
+                let w = screen_height() * (1.2 - self.events.jolt);
+                draw_texture_ex(
+                    &u.negative,
+                    screen_width() * 0.5 - w * 0.5,
+                    -w * 0.21,
+                    Color::new(1., 1., 1., a),
+                    DrawTextureParams {
+                        dest_size: Some(vec2(w, w * 1.945)),
+                        rotation: -0.19,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
         if self.hint > 0. {
             let s = if r.stage == Stage::Meet {
                 "W A S D   Ходьба      E   Действие      J   Блокнот      Tab   Вещи"

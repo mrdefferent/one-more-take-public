@@ -22,6 +22,8 @@ fn raster(size: f32) -> u16 {
     }
 }
 pub struct Ui {
+    flash: Texture2D,
+    negative: Texture2D,
     pub scale: f32,
     pub o: Vec2,
     pub mouse: Vec2,
@@ -40,6 +42,14 @@ impl Ui {
         );
         photo.set_filter(FilterMode::Linear);
         Self {
+            flash: Texture2D::from_file_with_format(
+                include_bytes!("../../assets/prints/flash.png"),
+                Some(ImageFormat::Png),
+            ),
+            negative: Texture2D::from_file_with_format(
+                include_bytes!("../../assets/prints/visitor1.png"),
+                Some(ImageFormat::Png),
+            ),
             scale: 1.,
             o: Vec2::ZERO,
             mouse: Vec2::ZERO,
