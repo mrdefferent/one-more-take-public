@@ -91,6 +91,10 @@ fn setup(mut cmds: Commands, mut images: ResMut<Assets<Image>>) {
     ));
     // Practical lights at the booth, projector and the foot of the stage.
     for (pos, rgb, power, range) in [
+        (vec3(-11.7, 2.35, -8.1), 0xff4334, 14600., 5.2),
+        (vec3(-11.7, 2.35, -21.94), 0xff4935, 15200., 5.4),
+        (vec3(-7.1, 2.58, -9.02), 0x9fe8ce, 6400., 4.8),
+        (vec3(-7.1, 2.58, -21.7), 0x9fe8ce, 6500., 4.8),
         (vec3(-1.6, 2.45, -2.4), 0xffc78a, 8300., 4.8),
         (vec3(3.75, 2.52, -3.7), 0xffac68, 4600., 3.8),
         (vec3(-1.2, 2.72, 2.62), 0xffda9b, 5300., 4.1),

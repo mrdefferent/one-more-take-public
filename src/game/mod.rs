@@ -43,6 +43,7 @@ pub struct Game {
     pub typed: f32,
     pub alarm: f32,
     pub scare: f32,
+    pub blackout: f32,
     pub toast: (&'static str, f32),
     pub exit: bool,
     pub grab: bool,
@@ -92,6 +93,7 @@ impl Game {
             typed: 0.,
             alarm: 0.,
             scare: 0.,
+            blackout: 0.,
             toast: ("", 0.),
             exit: false,
             grab: false,
@@ -130,6 +132,7 @@ impl Game {
         self.bag = 0.;
         self.just_opened = false;
         self.scare = 0.;
+        self.blackout = 0.;
         self.time = 0.;
         self.step = 0.;
         self.hint = if self.run.stage == Stage::Meet {
@@ -211,6 +214,7 @@ impl Game {
             Stage::Phone => self.alarm = 0.,
             Stage::First => self.hint = 4.,
             Stage::Seats => self.cue = Some((0.92, "fold_right")),
+            Stage::Power if self.run.lab_copy => self.cue = Some((0.5, "breath")),
             Stage::Power => self.cue = Some((1.85, "drag_left")),
             Stage::Mic => {
                 self.audio.fx("light");
@@ -411,6 +415,7 @@ impl Game {
             return;
         }
         self.scare = (self.scare - dt).max(0.);
+        self.blackout = (self.blackout - dt).max(0.);
         self.hint -= dt;
 
         self.bag -= dt;
@@ -525,7 +530,7 @@ impl Game {
         if (self.step / std::f32::consts::PI).floor() > (prev / std::f32::consts::PI).floor()
             && !crouch
         {
-            self.audio.fx(if self.run.zone() == 2 {
+            self.audio.fx(if self.run.zone() == 2 && self.run.x >= -5. {
                 "carpet_step"
             } else {
                 "step"
@@ -546,6 +551,17 @@ impl Game {
             }
         }
         let view = view::direction(self.run.yaw, self.run.pitch);
+        if let Some(sound) = self.run.lab_tick(dt, view) {
+            self.audio.fx(sound);
+            if self.run.lab_free {
+                if sound == "shock" {
+                    self.scare = 1.9;
+                    self.blackout = 0.85;
+                    self.toast = ("На миг всё погасло. Я у выхода.", 3.);
+                }
+                self.save(0);
+            }
+        }
         let eye = self.eye();
         if self.run.stage == Stage::Screen && self.run.zone() == 2 {
             if let Some(sound) = self.exposure.tick(eye, view, dt) {
@@ -602,7 +618,15 @@ impl Game {
                             self.run.log,
                             self.run.kit,
                         );
+                        let fresh = id == Spot::Bath && !self.run.lab_photo;
                         let p = self.run.interact(id);
+                        if fresh {
+                            self.audio.fx("photo");
+                            self.save(0);
+                        }
+                        if id == Spot::Duplicate && stage != self.run.stage {
+                            self.audio.fx("metal");
+                        }
                         if state
                             != (
                                 self.run.seats,

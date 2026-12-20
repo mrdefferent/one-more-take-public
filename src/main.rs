@@ -4,6 +4,7 @@ mod alice;
 mod audio;
 mod backrooms;
 mod bridge;
+mod darkroom;
 mod engine;
 mod foyer;
 mod game;

@@ -6,6 +6,7 @@ fn clock(s: f32) -> String {
 fn where_at(r: &Run) -> &'static str {
     match r.zone() {
         1 => "ФОЙЕ",
+        2 if r.x < -5. => "ПРОЯВОЧНАЯ",
         2 => "ЗАЛ № 3",
         _ => "СЛУЖЕБНОЕ КРЫЛО",
     }

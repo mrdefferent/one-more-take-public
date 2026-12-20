@@ -258,6 +258,9 @@ impl View {
                 doors(&self.door, f.open);
             }
         }
+        if !f.title && eye.x < 0. && eye.z < -5. {
+            crate::darkroom::props(r)
+        }
         self.prints.room(wing, eye);
         let visible = !wing && !f.title && (eye.z > -6.6 || f.open > 0.);
         let worry = r.stage >= Stage::Warn && r.stage < Stage::Finish;

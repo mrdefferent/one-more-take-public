@@ -210,7 +210,7 @@ fn player(b: &mut Builder, base: Vec3, yaw: f32, crouch: f32, step: f32, lamp: b
     );
 }
 
-fn viewer(b: &mut Builder, p: Vec3, standing: f32, bend: f32) {
+pub(crate) fn viewer(b: &mut Builder, p: Vec3, standing: f32, bend: f32) {
     let h = 1.19 + standing * 0.78;
     let head = p + vec3(-0.112 - 0.178 * smooth(bend), h + 0.21, -0.177);
     let c = 0x090809;

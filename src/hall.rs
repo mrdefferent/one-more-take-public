@@ -22,6 +22,7 @@ const RED: u32 = 0xb62d3b;
 
 pub fn build(b: &mut Builder) {
     room(b);
+    crate::darkroom::build(b);
     proscenium(b);
     seating(b);
     // Torn programmes caught behind the last row, outside the centre path.
@@ -49,8 +50,10 @@ fn room(b: &mut Builder) {
         .wall(MID, 3.5, -26.1, 17.5, 7., 0.2, DARK);
     for s in [-1., 1.] {
         let x = MID + s * 8.75;
-        b.mat(Mat::Plaster)
-            .wall(x + s * 0.1, 3.5, -15.5, 0.2, 7., 21., 0x52404a);
+        if s > 0. {
+            b.mat(Mat::Plaster)
+                .wall(x + s * 0.1, 3.5, -15.5, 0.2, 7., 21., 0x52404a);
+        }
         // The foyer wall already spans the first 18 cm behind the door.
         let end = MID + s * 4.975;
         b.mat(Mat::Plaster)
@@ -62,8 +65,10 @@ fn room(b: &mut Builder) {
         b.mat(Mat::Wood)
             .box3(MID + s * 1.30, 1.42, -5.285, 0.19, 2.84, 0.17, WOOD);
         b.box3(MID + s * 1.38, 1.42, -5.384, 0.03, 2.84, 0.035, BRASS);
-        b.mat(Mat::Wood)
-            .box3(x - s * 0.035, 0.58, -15.5, 0.07, 1.16, 21., WOOD);
+        if s > 0. {
+            b.mat(Mat::Wood)
+                .box3(x - s * 0.035, 0.58, -15.5, 0.07, 1.16, 21., WOOD);
+        }
         for (y, h, d, c) in [
             (0.12, 0.24, 0.14, DARK),
             (1.16, 0.08, 0.13, TRIM),
@@ -72,6 +77,9 @@ fn room(b: &mut Builder) {
             (5.48, 0.052, 0.34, TRIM),
             (6.60, 0.36, 0.41, WOOD),
         ] {
+            if s < 0. && y < 2. {
+                continue;
+            }
             b.box3(x - s * d * 0.5, y, -15.5, d, h, 21., c);
         }
         for i in 0..5 {
@@ -113,7 +121,7 @@ fn room(b: &mut Builder) {
                 b.mat(Mat::Wood)
                     .cyl(lx - s * 0.09, 2.86, z + k as f32 * 0.072, 0.009, 0.66, TRIM);
             }
-            if i < 4 {
+            if i < 4 && !(s < 0. && (i == 0 || i == 3)) {
                 // Recessed acoustic fabric panels.
                 let panel = z - 2.14;
                 b.mat(Mat::Fabric)

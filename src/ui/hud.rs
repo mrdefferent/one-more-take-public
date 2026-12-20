@@ -14,6 +14,9 @@ impl Game {
         }
     }
     pub(super) fn hud(&self, u: &Ui) {
+        if self.blackout > 0. {
+            u.shade((self.blackout * 1.8).min(1.));
+        }
         let r = &self.run;
         if self.nook.is_some() {
             u.rect(436., 660., 408., 40., 0x09060a, 0.62);
