@@ -474,7 +474,7 @@ impl Actor {
                 "idle"
             },
         );
-        let pos = vec3(-1.6, 0., -3.45);
+        let pos = vec3(-4.7, 0., -0.84);
         let d = eye - pos;
         self.place(
             Mat4::from_translation(pos)

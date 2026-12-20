@@ -40,9 +40,10 @@ fn all_targets_have_a_walkable_approach_and_line_of_sight() {
 
         // 1/8 metre steps. Four-way motion excludes shortcuts through diagonal corners.
         const WIDTH: usize = 321;
-        const HEIGHT: usize = 321;
+        const HEIGHT: usize = 385;
         let mut visited = vec![false; WIDTH * HEIGHT];
-        let index = 17 * WIDTH + WIDTH / 2;
+        // Reserve six metres behind the player for the entrance.
+        let index = 48 * WIDTH + WIDTH / 2;
         visited[index] = true;
         let mut frontier = VecDeque::from([(index, start)]);
         let mut return_connected = wing;

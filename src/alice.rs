@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn ponytail_stays_attached_during_turns_and_nods() {
-        let torso = Mat4::from_translation(vec3(-1.6, 0.004, -3.45)) * Mat4::from_rotation_y(0.24);
+        let torso = Mat4::from_translation(vec3(-4.7, 0.004, -0.84)) * Mat4::from_rotation_y(0.24);
         for turn in [-0.65, 0., 0.74] {
             for nod in [-0.25, 0., 0.25] {
                 let head = torso

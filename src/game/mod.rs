@@ -72,7 +72,19 @@ impl Game {
             run: Run::default(),
             page: Page::Title,
             prefs,
-            slots: FILES.map(|f| read::<Run>(f).filter(|r| r.valid_bag())),
+            slots: FILES.map(|f| {
+                read::<Run>(f).filter(|r| r.valid_bag()).map(|mut r| {
+                    // Old saves may be inside a moved fixture. Only change the loaded pose.
+                    if r.x.abs() < 7.
+                        && (-5.0..6.).contains(&r.z)
+                        && blocks.iter().any(|b| b.hit(r.pos(), 0.235))
+                    {
+                        let start = Run::default();
+                        r.move_to(start.x, start.z, start.yaw);
+                    }
+                    r
+                })
+            }),
             world,
             schedule,
             puzzle: Puzzle::default(),
@@ -283,10 +295,10 @@ impl Game {
         let mut eye = self.eye();
         let mut dir = view::direction(self.run.yaw, self.run.pitch);
         let at_booth =
-            self.run.pos().distance(vec2(-1.6, -2.55)) < 2.3 && matches!(self.page, Page::Talk(..));
+            self.run.pos().distance(vec2(-4.7, -0.25)) < 2.3 && matches!(self.page, Page::Talk(..));
         if at_booth {
-            eye = vec3(-1.45, 1.59, -2.03);
-            dir = (vec3(-1.6, 1.46, -3.45) - eye).normalize()
+            eye = vec3(-4.55, 1.59, 0.47);
+            dir = (vec3(-4.7, 1.46, -0.84) - eye).normalize()
         }
         let mut danger = *self.world.resource::<Threat>();
         let mut zoom = at_booth;

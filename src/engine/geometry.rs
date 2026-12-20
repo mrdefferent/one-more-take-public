@@ -132,7 +132,13 @@ impl Cache {
             .entry((key, id, unlit))
             .or_insert_with(|| {
                 match id {
-                    12 => return materials.add(finish(images, maps!("terrazzo_tiles"))),
+                    12 => {
+                        return materials.add(StandardMaterial {
+                            reflectance: 0.21,
+                            perceptual_roughness: 0.83,
+                            ..finish(images, maps!("terrazzo_tiles"))
+                        })
+                    }
                     13 => return materials.add(finish(images, maps!("wood_table_001"))),
                     14 => {
                         return materials.add(StandardMaterial {

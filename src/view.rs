@@ -275,7 +275,7 @@ impl View {
         }
         if visible && self.actor.0.is_none() {
             self.alice
-                .draw(vec3(-1.6, 0., -3.45), eye, t, f.talking, worry);
+                .draw(vec3(-4.7, 0., -0.84), eye, t, f.talking, worry);
         }
 
         if wing && !f.title {

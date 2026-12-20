@@ -138,13 +138,36 @@ pub fn build(b: &mut Builder) {
     entrance(b, south);
     auditorium(b, north.offset(3.75, 0.));
     staff_door(b, east.offset(3.5, 0.));
-    kiosk(b);
-    wardrobe(b);
-    photobooth(b);
+    b.translated(-3.1, 2.3, kiosk);
+    window(b, north.offset(-3.32, 0.));
+    b.block(-3.65, -4.32, 1.93, 0.65);
+    for x in [-4.29, -3.65, -3.01] {
+        for s in [-0.25, 0.25] {
+            let a = x + s;
+            b.rail(a, 0.02, -4.04, a, 0.47, -4.17, 0.023, BRASS);
+            b.rail(a, 0.02, -4.51, a, 0.97, -4.55, 0.023, BRASS);
+            b.rail(a, 0.41, -4.09, a, 0.41, -4.56, 0.022, DARK);
+        }
+        b.mat(Mat::Oak)
+            .box3(x, 0.46, -4.3, 0.59, 0.058, 0.47, 0xedbf86);
+        for j in 0..4 {
+            b.mat(Mat::Oak).box3(
+                x,
+                0.67 + j as f32 * 0.09,
+                -4.53,
+                0.59,
+                0.083,
+                0.045,
+                0xf1bf88,
+            );
+        }
+    }
+    b.translated(5., 0., wardrobe);
+    b.translated(0., 1.65, photobooth);
     telephone(b);
     waiting_area(b);
     poster(b, north.offset(6.03, 0.), 0x8a2d2e);
-    poster(b, north.offset(1.14, 0.), 0x2c5259);
+    poster(b, north.offset(1.8, 0.), 0x2c5259);
     for f in [
         east.offset(-3.95, 0.),
         east.offset(2.14, 0.),
@@ -167,19 +190,20 @@ fn floors_and_lights(b: &mut Builder) {
         b.mat(Mat::Brass)
             .box3(0., 0.001, d + 0.5, 14., 0.002, 0.018, 0xe8be85);
     }
-    // Contact shadows beneath the furniture. Keep them below both carpets.
+    // Contact shadows beneath the furniture.
     for (x, z, w, d) in [
-        (-1.6, -3.66, 3.72, 2.62),
-        (-5.37, -4.15, 3.02, 1.68),
-        (-6.04, 1., 1.91, 2.09),
+        (-4.7, -1.36, 3.72, 2.62),
+        (-0.37, -4.15, 3.02, 1.68),
+        (-6.04, 2.65, 1.91, 2.09),
         (6.36, 0.8, 1.23, 1.18),
         (6.26, -1.9, 1.27, 2.92),
         (5.44, -1.96, 0.68, 1.51),
     ] {
         b.box3(x, 0.003, z, w, 0.006, d, 0x705448);
     }
-    // Woven runners from the entrance to the ticket counter and hall.
-    for (x, z, w, d) in [(-1.6, 0.87, 2.84, 6.31), (3.75, -2.25, 2.37, 5.49)] {
+    // Runner to the hall.
+    {
+        let (x, z, w, d) = (3.75, -2.25, 2.37, 5.49);
         b.mat(Mat::Carpet).box3(x, 0.006, z, w, 0.012, d, 0x53242b);
     }
     b.box3(0., 3.655, 0.5, 14., 0.11, 11., 0x9f927d);
@@ -317,7 +341,9 @@ fn auditorium(b: &mut Builder, f: Face) {
     for s in [-1., 1.] {
         f.slab(b, 1.28 * s, 1.4, 0.014, 0.15, 2.8, 0.43, TRIM);
         f.slab(b, 1.28 * s, 1.4, 0.243, 0.03, 2.8, 0.03, BRASS);
-        f.offset(1.583 * s, 0.).sconce(b, 2.26);
+        if s > 0. {
+            f.offset(1.583 * s, 0.).sconce(b, 2.26);
+        }
     }
     b.light(3.75, 2.8, -4.55, 2.49, 0xffbc79, 0.74);
 }
@@ -549,6 +575,9 @@ fn wardrobe(b: &mut Builder) {
     b.box3(-5.804, 1.275, -3.713, 0.264, 0.212, 0.025, 0x7d3529);
 }
 pub fn key(b: &mut Builder) {
+    b.translated(5., 0., coat_key);
+}
+fn coat_key(b: &mut Builder) {
     b.rail(-5.86, 1.292, -3.683, -5.728, 1.292, -3.683, 0.016, GILT);
     b.rail(-5.729, 1.293, -3.683, -5.729, 1.248, -3.683, 0.015, GILT);
     b.rail(-5.86, 1.292, -3.698, -5.86, 1.292, -3.668, 0.038, GILT);
@@ -703,7 +732,7 @@ fn waiting_area(b: &mut Builder) {
     b.cyl(5.339, 0.589, -1.681, 0.084, 0.009, INK);
     b.rail(5.281, 0.602, -1.665, 5.371, 0.601, -1.64, 0.009, 0xceaa85);
     for (x, z) in [
-        (-6.27, -2.203),
+        (-2.18, -4.1),
         (6.25, -4.221),
         (-6.204, 5.118),
         (5.927, 5.163),
@@ -766,6 +795,7 @@ pub fn rain(time: f32) {
     use crate::bridge::*;
     let mut mesh = Mesh::default();
     for (n, (center, right)) in [
+        (vec3(-3.32, 0., -4.86), Vec3::X),
         (vec3(6.867, 0., -1.78), Vec3::Z),
         (vec3(-6.867, 0., 4.), -Vec3::Z),
         (vec3(4.65, 0., 5.867), -Vec3::X),

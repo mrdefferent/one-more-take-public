@@ -1,6 +1,6 @@
 //! A single textured face for printed details. Depth testing is shared with the room.
 use crate::bridge::*;
-pub struct Prints([Texture2D; 11]);
+pub struct Prints([Texture2D; 12]);
 impl Prints {
     pub fn new() -> Self {
         macro_rules! image {
@@ -21,6 +21,7 @@ impl Prints {
                 image!("october"),
                 image!("runner"),
                 image!("times"),
+                image!("rain"),
             ]
             .map(|bytes| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))),
         );
@@ -59,20 +60,28 @@ impl Prints {
     }
     pub fn foyer(&self) {
         for (id, x, y, z, w, h) in [
-            (6, 1.14, 2.117, -4.89, 1.24, 1.57),
+            (6, 1.8, 2.117, -4.89, 1.24, 1.57),
             (7, 6.03, 2.117, -4.89, 0.92, 1.57),
-            (8, -5.37, 2.87, -3.965, 1.38, 1.25),
+            (8, -0.37, 2.87, -3.965, 1.38, 1.25),
         ] {
             let img = &self.0[id].0;
             let size = fit(img.width, img.height, w, h);
             self.face(id, vec3(x, y, z), Vec3::X * size.x, Vec3::Y * size.y, 1.05);
         }
-        for (x, z, w, d) in [(-1.6, 0.87, 2.82, 6.29), (3.75, -2.25, 2.35, 5.47)] {
+        self.face(
+            11,
+            vec3(-3.32, 2.16, -4.868),
+            Vec3::X * 3.,
+            Vec3::Y * 1.94,
+            1.3,
+        );
+        {
+            let (x, z, w, d) = (3.75, -2.25, 2.35, 5.47);
             self.face(9, vec3(x, 0.014, z), Vec3::X * w, -Vec3::Z * d, 0.85);
         }
         self.face(
             10,
-            vec3(-0.86, 1.303, -2.418),
+            vec3(-3.96, 1.303, -0.118),
             Vec3::X * 0.242,
             Vec3::Y * 0.344,
             1.,

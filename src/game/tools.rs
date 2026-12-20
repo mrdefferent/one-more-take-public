@@ -151,7 +151,7 @@ impl Game {
                 5 => self.tools.map = !self.tools.map,
                 6..=9 => {
                     match i {
-                        6 => self.run.move_to(-1.6, -1., 0.),
+                        6 => self.run.move_to(-4.7, 1.2, 0.),
                         7 => {
                             self.run.move_to(3.75, -9., 0.);
                             self.open = 1.;

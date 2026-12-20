@@ -104,6 +104,37 @@ fn index_quad(m: &mut Mesh) {
     m.indices.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
 }
 impl Builder {
+    // Move a complete fixture, including its collision, signage and light sources.
+    pub fn translated(&mut self, x: f32, z: f32, build: fn(&mut Self)) {
+        let mut part = Self::default();
+        build(&mut part);
+        let d = vec3(x, 0., z);
+        for (mat, mut group) in part.meshes {
+            for m in &mut group {
+                for v in &mut m.vertices {
+                    v.position += d;
+                }
+            }
+            self.meshes.entry(mat).or_default().extend(group);
+        }
+        for mut s in part.solids {
+            s.lo += d;
+            s.hi += d;
+            self.solids.push(s);
+        }
+        for mut l in part.labels {
+            l.pos += d;
+            self.labels.push(l);
+        }
+        for (p, r, c) in part.lights {
+            self.lights.push((p + d, r, c));
+        }
+        for mut b in part.blocks {
+            b.min += vec2(x, z);
+            b.max += vec2(x, z);
+            self.blocks.push(b);
+        }
+    }
     pub fn block(&mut self, x: f32, z: f32, w: f32, d: f32) {
         let center = vec2(x, z);
         let ext = 0.5 * vec2(w, d);
