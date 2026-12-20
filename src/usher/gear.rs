@@ -288,10 +288,15 @@ pub fn hands(r: &Run, f: &Frame, tiles: &Tiles) {
 pub fn projectile(shot: crate::game::Shot, reduced: bool) {
     let mut f = Figure::prop(1.);
     let axis = shot.velocity.normalize();
-    let hot = if shot.heavy { 0xff9d34 } else { 0xff477b };
+    if !shot.heavy {
+        spray(&mut f, shot, axis, reduced);
+        draw_mesh(&f.mesh);
+        return;
+    }
+    let hot = 0xff9d34;
     if shot.burst > 0. {
         let age = 0.42 - shot.burst;
-        let radius = if shot.heavy { 1.65 } else { 0.58 };
+        let radius = 1.65;
         for i in 0..if reduced { 7 } else { 24 } {
             let a = i as f32 * 2.4;
             let d = vec3(a.sin(), (a * 4.7).sin(), a.cos()).normalize();
@@ -308,15 +313,42 @@ pub fn projectile(shot: crate::game::Shot, reduced: bool) {
         let p = shot.pos;
         f.limb(p - axis * 0.23, p, 0.062, 0.025, hot);
         f.limb(p - axis * 0.65, p - axis * 0.18, 0., 0.046, 0xffdfae);
-        if !shot.heavy {
-            let x = axis.any_orthonormal_vector();
-            let y = x.cross(axis);
-            for j in 0..12 {
-                let a = j as f32 * TAU / 12.;
-                let point = |b: f32| p + (x * b.sin() + y * b.cos()) * 0.117;
-                f.seam(point(a), point(a + TAU / 12.), 0.012, 0xff99ba);
-            }
-        }
     }
     draw_mesh(&f.mesh);
+}
+
+fn spray(f: &mut Figure, shot: crate::game::Shot, axis: Vec3, reduced: bool) {
+    let x = axis.any_orthonormal_vector();
+    let y = x.cross(axis);
+    let radial = |a: f32| x * a.cos() + y * a.sin();
+    let pearl = 0xffe6da;
+    if shot.burst > 0. {
+        let age = (0.42 - shot.burst).max(0.);
+        for i in 0..if reduced { 8 } else { 28 } {
+            let a = i as f32 * 2.4;
+            let dir = radial(a) * (1.4 + 0.6 * a.sin()) - axis * (0.6 + 0.4 * (a * 4.).cos());
+            let p = shot.pos + dir * age - Vec3::Y * 4.9 * age * age;
+            f.limb(
+                p,
+                p + (dir - Vec3::Y * 9.8 * age) * 0.024,
+                shot.burst * 0.012,
+                shot.burst * 0.035,
+                if i % 3 == 0 { pearl } else { 0xe2b5b3 },
+            );
+        }
+        return;
+    }
+    if shot.stream(1.).distance_squared(shot.pos) < 0.00001 {
+        return;
+    }
+    let n = if reduced { 8 } else { 16 };
+    let width = |t: f32| (0.018 + 0.006 * (t * 18.).cos()) * (1. - t * 0.94);
+    for i in 0..n {
+        let t = i as f32 / n as f32;
+        let u = (i + 1) as f32 / n as f32;
+        f.limb(shot.stream(t), shot.stream(u), width(t), width(u), pearl);
+        let offset = radial(i as f32 * 2.4) * t * 0.092 - Vec3::Y * t * t * 0.1;
+        let p = shot.stream(t) + offset;
+        f.limb(p - axis * 0.044, p, 0.002, 0.009, 0xfff6ea);
+    }
 }

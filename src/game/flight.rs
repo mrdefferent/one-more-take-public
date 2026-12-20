@@ -6,6 +6,7 @@ pub struct Shot {
     pub velocity: Vec3,
     pub heavy: bool,
     pub burst: f32,
+    source: Vec3,
     remaining: f32,
     origin: Vec3,
 }
@@ -33,6 +34,12 @@ impl Trigger {
     }
 }
 impl Shot {
+    // Reconstruct the trailing arc, clipping it at the muzzle on the first frames.
+    pub fn stream(&self, t: f32) -> Vec3 {
+        let age = (self.pos - self.source).length() / self.velocity.length();
+        let back = t * age.min(0.21);
+        self.pos - self.velocity * back - Vec3::Y * (0.5 * 1.85 * back * back)
+    }
     pub fn launch(eye: Vec3, dir: Vec3, heavy: bool, pull: f32) -> Self {
         let right = dir.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(dir);
@@ -44,6 +51,7 @@ impl Shot {
         Self {
             pos,
             velocity,
+            source: pos,
             remaining: range,
             heavy,
             burst: 0.,
@@ -88,6 +96,15 @@ impl Shot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spray_starts_at_muzzle_and_tracks_arc() {
+        let mut shot = Shot::launch(Vec3::Y, -Vec3::Z, false, 1.);
+        let muzzle = shot.pos;
+        assert_eq!(shot.stream(1.), muzzle);
+        assert!(!shot.advance(0.08, &[], [None; 3]));
+        assert_eq!(shot.stream(0.), shot.pos);
+        assert!(shot.stream(1.).distance(muzzle) < 0.001);
+    }
     #[test]
     fn click_and_hold() {
         let mut tap = Trigger::default();
