@@ -78,7 +78,13 @@ fn setup(mut cmds: Commands, mut images: ResMut<Assets<Image>>) {
         Tonemapping::None,
         Msaa::Off,
     ));
-    cmds.spawn((Camera3d::default(), Lens(0), Tonemapping::None, Msaa::Off));
+    cmds.spawn((
+        Camera3d::default(),
+        Lens(0),
+        Tonemapping::None,
+        Msaa::Off,
+        bevy::core_pipeline::fxaa::Fxaa::default(),
+    ));
     cmds.spawn((
         Camera2d,
         Camera {
@@ -122,8 +128,8 @@ fn setup(mut cmds: Commands, mut images: ResMut<Assets<Image>>) {
     cmds.spawn(SpotLight {
         range: 20.,
         radius: 0.035,
-        inner_angle: 0.17,
-        outer_angle: 0.42,
+        inner_angle: 0.145,
+        outer_angle: 0.46,
         ..default()
     });
 }
@@ -201,7 +207,7 @@ fn cameras(
         &mut Camera,
         &mut Transform,
         &mut Projection,
-        &mut Msaa,
+        Option<&mut bevy::core_pipeline::fxaa::Fxaa>,
     )>,
     mut lamp: Single<(&mut SpotLight, &mut Transform), Without<Lens>>,
     mut ambient: ResMut<AmbientLight>,
@@ -215,7 +221,7 @@ fn cameras(
         } else {
             Color::WHITE
         };
-        for (l, mut cam, mut t, mut proj, mut msaa) in &mut cams {
+        for (l, mut cam, mut t, mut proj, fxaa) in &mut cams {
             let lens = f.lenses[l.0];
             cam.is_active = lens.is_some();
             if let Some(v) = lens {
@@ -225,21 +231,17 @@ fn cameras(
                     p.near = 0.025;
                     p.far = 75.;
                 }
-                let samples = if q == 2 && l.0 == 0 {
-                    Msaa::Sample4
-                } else {
-                    Msaa::Off
-                };
-                if *msaa != samples {
-                    *msaa = samples;
+                // Keep the overlay and world at one sample even during live preset changes.
+                if let Some(mut aa) = fxaa {
+                    aa.enabled = q == 2;
                 }
                 if l.0 == 0 {
                     *lamp.1 = *t;
                     lamp.0.intensity = if on {
                         if puzzle {
-                            1100.
+                            44000.
                         } else {
-                            2300.
+                            155000.
                         }
                     } else {
                         0.

@@ -277,5 +277,5 @@ fn hidden_track_survives_reload_without_replacing_main_quest() {
     legacy.as_object_mut().unwrap().remove("kit");
     let old: Run = serde_json::from_value(legacy).unwrap();
     assert_eq!(old.kit.hp, 100);
-    assert_eq!(old.kit.rockets, 2);
+    assert!(!serde_json::to_string(&old.kit).unwrap().contains("rockets"));
 }

@@ -49,10 +49,6 @@ impl Figure {
         let o = vec3(0., 1.5, 0.);
         match id {
             4 => self.silk(0.13),
-            5 => {
-                self.launcher(true);
-                self.stock();
-            }
             1 => {
                 for d in [-0.04, 0.04] {
                     let a = o + Vec3::X * d;

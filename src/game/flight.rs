@@ -4,7 +4,7 @@ use super::*;
 pub struct Shot {
     pub pos: Vec3,
     pub velocity: Vec3,
-    pub heavy: bool,
+
     pub burst: f32,
     source: Vec3,
     remaining: f32,
@@ -40,20 +40,19 @@ impl Shot {
         let back = t * age.min(0.21);
         self.pos - self.velocity * back - Vec3::Y * (0.5 * 1.85 * back * back)
     }
-    pub fn launch(eye: Vec3, dir: Vec3, heavy: bool, pull: f32) -> Self {
+    pub fn launch(eye: Vec3, dir: Vec3, pull: f32) -> Self {
         let right = dir.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(dir);
-        let pos = eye + dir * 0.45 + right * if heavy { 0.14 } else { 0.035 } - up * 0.113;
-        let speed = if heavy { 19. } else { 8. + pull * 5. };
-        let range = if heavy { 15. } else { 5. + pull * 4. };
-        let velocity =
-            (eye + dir * 4. - pos).normalize() * speed + up * if heavy { 0. } else { 0.45 };
+        let pos = eye + dir * 0.45 + right * 0.035 - up * 0.113;
+        let speed = 8. + pull * 5.;
+        let range = 5. + pull * 4.;
+        let velocity = (eye + dir * 4. - pos).normalize() * speed + up * 0.45;
         Self {
             pos,
             velocity,
             source: pos,
             remaining: range,
-            heavy,
+
             burst: 0.,
             origin: eye,
         }
@@ -62,9 +61,7 @@ impl Shot {
     pub fn advance(&mut self, dt: f32, blocks: &[Block], targets: [Option<Vec2>; 3]) -> bool {
         let n = (dt * self.velocity.length() / 0.07).ceil().max(1.) as usize;
         let step = dt / n as f32;
-        if !self.heavy {
-            self.velocity.y -= 1.85 * dt * 0.5;
-        }
+        self.velocity.y -= 1.85 * dt * 0.5;
         for _ in 0..n {
             let q = self.pos + self.velocity * step;
             self.remaining -= self.pos.distance(q);
@@ -87,9 +84,7 @@ impl Shot {
             }
             self.origin = self.pos;
         }
-        if !self.heavy {
-            self.velocity.y -= 1.85 * dt * 0.5;
-        }
+        self.velocity.y -= 1.85 * dt * 0.5;
         false
     }
 }
@@ -98,7 +93,7 @@ mod tests {
     use super::*;
     #[test]
     fn spray_starts_at_muzzle_and_tracks_arc() {
-        let mut shot = Shot::launch(Vec3::Y, -Vec3::Z, false, 1.);
+        let mut shot = Shot::launch(Vec3::Y, -Vec3::Z, 1.);
         let muzzle = shot.pos;
         assert_eq!(shot.stream(1.), muzzle);
         assert!(!shot.advance(0.08, &[], [None; 3]));
@@ -118,7 +113,7 @@ mod tests {
     }
     #[test]
     fn wall_stops_fast_round() {
-        let mut shot = Shot::launch(vec3(0., 1.6, 0.), Vec3::NEG_Z, true, 1.);
+        let mut shot = Shot::launch(vec3(0., 1.6, 0.), Vec3::NEG_Z, 1.);
         let wall = Block {
             min: vec2(-2., -2.01),
             max: vec2(2., -2.),
@@ -181,7 +176,7 @@ impl Can {
     }
     pub fn kick(&mut self, shot: Shot, blocks: &[Block]) {
         let delta = self.pos - shot.pos;
-        let reach = if shot.heavy { 2.55 } else { 0.84 };
+        let reach = 0.84;
         let impulse = (1. - delta.length() / reach).max(0.);
         if impulse > 0. && !blocks.iter().any(|b| b.cuts(self.pos.xz(), shot.pos.xz())) {
             let d = (delta.xz() + shot.velocity.xz() * 0.07).normalize_or_zero();
@@ -200,7 +195,7 @@ pub fn cans() -> [Can; 4] {
 #[test]
 fn cans_bounce_then_sleep() {
     let mut can = Can::new(0., -1.);
-    let mut shot = Shot::launch(vec3(0., 1., 0.), Vec3::NEG_Z, true, 1.);
+    let mut shot = Shot::launch(vec3(0., 1., 0.), Vec3::NEG_Z, 1.);
     shot.pos = can.pos;
     can.kick(shot, &[]);
     let mut bounced = false;

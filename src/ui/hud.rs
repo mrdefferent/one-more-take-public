@@ -24,20 +24,10 @@ impl Game {
             return;
         }
         if r.zone() == 3 {
-            let status = if r.kit.heavy {
-                format!(
-                    "2   РПГ-7     × {}    {}",
-                    r.kit.rockets,
-                    if !r.kit.loaded && r.kit.rockets > 0 {
-                        "R  зарядить"
-                    } else {
-                        ""
-                    }
-                )
-            } else if self.events.trigger.pull > 0. {
+            let status = if self.events.trigger.pull > 0. {
                 format!("Натяжение    {:.0}%", self.events.trigger.pull * 100.)
             } else {
-                "1   ПУПУЕ    /   зажми ЛКМ".to_string()
+                "ПУПУЕ    /   зажми ЛКМ".to_string()
             };
             u.rect(30., 639., 275., 59., 0x09060a, 0.69);
             u.txt(

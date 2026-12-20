@@ -26,7 +26,7 @@ impl Encounters {
         let aim = |p: Vec2, top: f32| {
             let y = shot.pos.y;
             let d = p.distance(shot.pos.xz()).hypot(y - y.clamp(0.08, top));
-            d <= if shot.heavy { 2.25 } else { 0.49 } && clear(shot.pos.xz(), p, blocks)
+            d <= 0.49 && clear(shot.pos.xz(), p, blocks)
         };
         let mut hit = false;
         for (i, p) in self.visitors.iter_mut().enumerate() {
@@ -37,7 +37,7 @@ impl Encounters {
             }
         }
         if r.haunt() && !r.usher_gone && aim(enemy, 2.22) {
-            r.usher_hits = r.usher_hits.saturating_add(if shot.heavy { 3 } else { 1 });
+            r.usher_hits = r.usher_hits.saturating_add(1);
             self.stun = 1.7;
             if r.usher_hits >= 3 {
                 r.usher_gone = true;
@@ -80,20 +80,6 @@ impl Game {
                     .local("metal", 0.35 / (1. + can.pos.xz().distance(player) * 0.23));
             }
         }
-        if is_key_pressed(KeyCode::Digit1) {
-            r.kit.heavy = false;
-        }
-        if is_key_pressed(KeyCode::Digit2) {
-            r.kit.heavy = true;
-        }
-        if self.tools.rapid {
-            r.kit.rockets = 2;
-            r.kit.loaded = true;
-        }
-        if r.charge <= 0. && is_key_pressed(KeyCode::KeyR) && r.kit.reload() {
-            r.charge = 1.5;
-            self.audio.fx("cut");
-        }
         if let Some(mut shot) = e.shot.take() {
             if shot.burst > 0. {
                 shot.burst -= dt;
@@ -118,10 +104,6 @@ impl Game {
                         self.audio.local("metal", 0.65);
                     }
                     let result = e.impact(r, shot, enemy, blocks);
-                    if shot.heavy {
-                        self.audio
-                            .local("boom", 1. / (1. + 0.06 * player.distance(shot.pos.xz())));
-                    }
                     if !result.is_empty() {
                         self.toast = (result, 1.2);
                     }
@@ -133,37 +115,19 @@ impl Game {
             }
         }
         let ready = r.charge <= 0. && e.shot.is_none_or(|s| s.burst > 0.);
-        let launch = if !ready || r.kit.heavy {
+        let launch = if !ready {
             e.trigger = Default::default();
-            ready && fire
+            false
         } else {
             e.trigger
                 .tick(dt, fire, is_mouse_button_down(MouseButton::Left))
         };
         if launch {
-            if r.kit.heavy && (!r.kit.loaded || r.kit.rockets == 0) {
-                self.toast = (
-                    if r.kit.rockets == 0 {
-                        "Нет зарядов. 1 — Пупуе"
-                    } else {
-                        "R — перезарядить"
-                    },
-                    1.,
-                );
-                return;
-            }
-            e.shot = Some(Shot::launch(eye, dir, r.kit.heavy, e.trigger.pull));
+            e.shot = Some(Shot::launch(eye, dir, e.trigger.pull));
             e.trigger = Default::default();
             e.flash = 0.16;
-            if r.kit.heavy {
-                r.kit.rockets -= 1;
-                r.kit.loaded = false;
-                r.charge = 0.62;
-                self.audio.fx("crack");
-            } else {
-                r.charge = RELOAD;
-                self.audio.fx("pupue");
-            }
+            r.charge = RELOAD;
+            self.audio.fx("pupue");
             return;
         }
         // A single unlucky contact sheet can jump off the notice board.
@@ -292,7 +256,7 @@ mod tests {
         let enemy = vec2(40., -4.);
         for _ in 0..4 {
             assert!(!r.usher_gone);
-            let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, false, 1.);
+            let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, 1.);
             let targets = [e.visitors[0], e.visitors[1], Some(enemy)];
             assert!(!shot.advance(0.01, &[], targets));
             assert!(shot.advance(0.6, &[], targets));
@@ -311,17 +275,18 @@ mod tests {
             ..Run::default()
         };
         let mut e = Encounters::default();
-        let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, true, 1.);
+        let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, 1.);
         let wall = Block {
             min: vec2(39., -2.1),
             max: vec2(41., -2.),
         };
-        let enemy = vec2(40., -3.);
+        let enemy = vec2(40., -2.24);
         assert!(shot.advance(0.3, &[wall], [None; 3]));
         e.impact(&mut r, shot, enemy, &[wall]);
         assert!(!r.usher_gone);
+        assert_eq!(r.usher_hits, 0);
         e.impact(&mut r, shot, enemy, &[]);
-        assert!(r.usher_gone);
+        assert_eq!(r.usher_hits, 1);
     }
     #[test]
     fn prints_start_in_open_space() {
