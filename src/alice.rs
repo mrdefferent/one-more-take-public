@@ -98,7 +98,12 @@ impl Alice {
             .atan2(delta.x.hypot(delta.z))
             .clamp(-0.20, 0.20);
         let breath = (t * 2.18).sin();
-        let body = Mat4::from_translation(pos);
+        let lean = if pos.x < 0. {
+            0.074 + 0.009 * (t * 0.77).sin()
+        } else {
+            0.
+        };
+        let body = Mat4::from_translation(pos) * Mat4::from_rotation_x(lean);
         let torso = body
             * Mat4::from_translation(vec3(0.0, 0.004 * breath, 0.0))
             * Mat4::from_rotation_y(yaw * 0.28 - 0.045 + 0.016 * (t * 0.89).sin());
@@ -113,7 +118,7 @@ impl Alice {
             0.0
         };
         let turn = yaw * 0.72 + 0.045 + 0.032 * (t * 0.81).sin() + 0.018 * (t * 2.3).cos();
-        let nod = pitch + 0.020 * breath + nod;
+        let nod = pitch - lean + 0.020 * breath + nod;
         let head = torso
             * Mat4::from_translation(vec3(
                 0.005 * (t * 0.95).sin(),

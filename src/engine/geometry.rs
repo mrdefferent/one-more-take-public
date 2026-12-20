@@ -36,6 +36,7 @@ pub(super) fn upload(img: &b::Texture2D) -> Image {
     image
 }
 fn convert(m: b::Mesh) -> Mesh {
+    let mapped = matches!(m.vertices.first().map(|v| v.color[3]), Some(12 | 13));
     let mut pos = Vec::new();
     let mut uv = Vec::new();
     let mut color = Vec::new();
@@ -48,15 +49,67 @@ fn convert(m: b::Mesh) -> Mesh {
         } else {
             v.normal.truncate().max(Vec3::splat(0.12))
         };
+        let light = if v.color[3] == 13 {
+            light * 1.65
+        } else if v.color[3] == 12 {
+            light * 1.22
+        } else {
+            light
+        };
         let rgb = (vec3(r as f32, g as f32, b as f32) / 255. * light).powf(2.2);
         color.push(rgb.extend(1.).to_array());
     }
-    Mesh::new(PrimitiveTopology::TriangleList, default())
+    let mut out = Mesh::new(PrimitiveTopology::TriangleList, default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, color)
         .with_inserted_indices(Indices::U16(m.indices))
-        .with_computed_normals()
+        .with_computed_normals();
+    if mapped {
+        out.generate_tangents().expect("planar foyer UVs");
+    }
+    out
+}
+
+// CC0 maps from Poly Haven. Pack roughness into the green channel used by glTF.
+fn finish(images: &mut Assets<Image>, maps: [&[u8]; 3]) -> StandardMaterial {
+    let mut load = |index: usize| {
+        let src = image::load_from_memory(maps[index]).unwrap();
+        let mut rgba = src.to_rgba8();
+        if index == 2 {
+            for p in rgba.pixels_mut() {
+                *p = image::Rgba([255, p[0], 0, 255]);
+            }
+        }
+        let mut img = upload(&b::Texture2D::from_image(&b::Image {
+            width: rgba.width() as u16,
+            height: rgba.height() as u16,
+            bytes: rgba.into_raw(),
+        }));
+        if index != 0 {
+            img.texture_descriptor.format = TextureFormat::Rgba8Unorm;
+        }
+        images.add(img)
+    };
+    StandardMaterial {
+        base_color_texture: Some(load(0)),
+        normal_map_texture: Some(load(1)),
+        metallic_roughness_texture: Some(load(2)),
+        perceptual_roughness: 0.98,
+        reflectance: 0.115,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    }
+}
+macro_rules! maps {
+    ($name:literal) => {
+        [
+            include_bytes!(concat!("../../assets/october/", $name, "_diff.jpg")).as_slice(),
+            include_bytes!(concat!("../../assets/october/", $name, "_nor_gl.jpg")).as_slice(),
+            include_bytes!(concat!("../../assets/october/", $name, "_rough.jpg")).as_slice(),
+        ]
+    };
 }
 impl Cache {
     fn batch(
@@ -78,6 +131,32 @@ impl Cache {
             .paints
             .entry((key, id, unlit))
             .or_insert_with(|| {
+                match id {
+                    12 => return materials.add(finish(images, maps!("terrazzo_tiles"))),
+                    13 => return materials.add(finish(images, maps!("wood_table_001"))),
+                    14 => {
+                        return materials.add(StandardMaterial {
+                            base_color: Color::srgba(0.68, 0.82, 0.89, 0.25),
+                            alpha_mode: AlphaMode::Blend,
+                            cull_mode: None,
+                            double_sided: true,
+                            reflectance: 0.23,
+                            perceptual_roughness: 0.18,
+                            ..default()
+                        })
+                    }
+                    15 => {
+                        return materials.add(StandardMaterial {
+                            metallic: 0.15,
+                            reflectance: 0.17,
+                            perceptual_roughness: 0.29,
+                            cull_mode: None,
+                            double_sided: true,
+                            ..default()
+                        })
+                    }
+                    _ => {}
+                }
                 let texture = tex.map(|t| {
                     if t.0.width == 0 {
                         film.0.clone()

@@ -222,6 +222,9 @@ impl View {
             if !f.title && (eye.z > -6.6 || f.open > 0.) {
                 parts(&self.foyer);
                 self.prints.foyer();
+                if detail && !f.reduced {
+                    foyer::rain(t);
+                }
                 if r.stage < Stage::First {
                     parts(&self.key)
                 }

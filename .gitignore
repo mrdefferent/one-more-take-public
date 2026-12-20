@@ -12,3 +12,4 @@ three.json
 .idea/
 .vscode/
 dist/
+/assets/posters/*.png

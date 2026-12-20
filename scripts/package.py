@@ -33,7 +33,7 @@ files = {
     "CREDITS.txt": Path("assets/sfx/CREDITS.txt"),
 }
 for path in ["README.md", "THIRD-PARTY.txt", "assets/ofl-oswald.txt",
-             "assets/text-license.txt", "assets/tex/README.md"]:
+             "assets/text-license.txt", "assets/tex/README.md", "assets/posters/README.txt", "assets/october/CREDITS.txt"]:
     files[path] = Path(path)
 for png in Path("assets/tex").glob("*.png"):
     files[png.as_posix()] = png

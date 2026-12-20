@@ -80,8 +80,8 @@ impl Face {
         let (x, z) = self.at(0., -0.09);
         let (a, d) = self.size(w, 0.18);
         b.mat(Mat::Plaster).wall(x, 1.8, z, a, 3.6, d, 0x7f7260);
-        b.mat(Mat::Wood);
-        self.slab(b, 0., 0.56, 0.027, w, 1.12, 0.065, WALNUT);
+        b.mat(Mat::Oak);
+        self.slab(b, 0., 0.56, 0.027, w, 1.12, 0.065, 0xe2ba95);
         let n = (w / 0.56).round() as i32;
         for i in 0..n {
             let u = ((i as f32 + 0.5) / n as f32 - 0.5) * w;
@@ -157,32 +157,38 @@ pub fn build(b: &mut Builder) {
 
 fn floors_and_lights(b: &mut Builder) {
     b.box3(0., -0.075, 0.5, 14., 0.12, 11., 0x433435);
-    let marble = [0xbca38b, 0x8b766b, 0xc4a990, 0x948173, 0xb7a28d, 0x977c70];
-    for i in 0..20 {
-        for j in 0..16 {
-            let x = (i as f32 - 9.5) * 0.7;
-            let z = (j as f32 - 7.5) * 0.6875 + 0.5;
-            let k = ((i * 17 + j * 7 + i * j * 2) % 6) as usize;
-            b.mat(Mat::Concrete)
-                .box3(x, -0.015, z, 0.69, 0.03, 0.677, marble[k]);
-        }
+    // Continuous terrazzo with brass expansion joints.
+    b.mat(Mat::Terrazzo)
+        .box3(0., -0.02, 0.5, 14., 0.04, 11., 0xeadfcd);
+    for i in -2..=2 {
+        let d = i as f32 * 2.12;
+        b.mat(Mat::Brass)
+            .box3(d, 0.001, 0.5, 0.018, 0.002, 11., 0xe8be85);
+        b.mat(Mat::Brass)
+            .box3(0., 0.001, d + 0.5, 14., 0.002, 0.018, 0xe8be85);
     }
     // Contact shadows beneath the furniture. Keep them below both carpets.
     for (x, z, w, d) in [
-        (-1.6, -3.55, 4.42, 2.85),
+        (-1.6, -3.66, 3.72, 2.62),
         (-5.37, -4.15, 3.02, 1.68),
         (-6.04, 1., 1.91, 2.09),
         (6.36, 0.8, 1.23, 1.18),
         (6.26, -1.9, 1.27, 2.92),
         (5.44, -1.96, 0.68, 1.51),
     ] {
-        b.box3(x, 0.003, z, w, 0.006, d, 0x463233);
+        b.box3(x, 0.003, z, w, 0.006, d, 0x705448);
     }
     // Woven runners from the entrance to the ticket counter and hall.
     for (x, z, w, d) in [(-1.6, 0.87, 2.84, 6.31), (3.75, -2.25, 2.37, 5.49)] {
         b.mat(Mat::Carpet).box3(x, 0.006, z, w, 0.012, d, 0x53242b);
     }
-    b.box3(0., 3.655, 0.5, 14., 0.11, 11., 0xaf9576);
+    b.box3(0., 3.655, 0.5, 14., 0.11, 11., 0x9f927d);
+    for i in -5..=5 {
+        b.box3(i as f32 * 1.26, 3.56, 0.5, 0.082, 0.083, 11., 0xb6a691);
+    }
+    for j in -4..=4 {
+        b.box3(0., 3.55, 0.5 + j as f32 * 1.22, 14., 0.093, 0.084, 0xb6a691);
+    }
     for x in [-3.39, 1.33] {
         b.box3(x, 3.51, 0.5, 0.22, 0.18, 11., WALNUT);
         b.box3(x, 3.412, 0.5, 0.085, 0.018, 11., BRASS);
@@ -195,12 +201,8 @@ fn floors_and_lights(b: &mut Builder) {
             if x == -1.2 && z < 0. {
                 continue;
             }
-            b.cyl(x, 3.405, z, 0.034, 0.39, BRASS);
-            b.cyl(x, 3.21, z, 0.44, 0.069, DARK);
-            b.cyl(x, 3.1, z, 0.374, 0.16, IVORY);
-            b.cyl(x, 3., z, 0.319, 0.041, BRASS);
-            b.cyl(x, 2.965, z, 0.066, 0.085, TRIM);
-            b.light(x, 3.1, z, 1.7, 0xffdda0, 1.45);
+            b.prop(x, 3.11, z, include_bytes!("../assets/models/pendant.quads"));
+            b.light(x, 3.1, z, 1.7, 0xffdda0, 0.73);
             b.light(x, 2.53, z, 5.1, 0xffdbac, 0.56);
         }
     }
@@ -248,6 +250,21 @@ fn window(b: &mut Builder, f: Face) {
     f.slab(b, 0., 2.67, 0.156, 3.01, 0.064, 0.06, DARK);
     f.frame(b, 2.17, 0.155, 3.05, 1.99, 0.105, WALNUT);
     f.slab(b, 0., 1.19, 0.194, 3.29, 0.088, 0.23, TRIM);
+    for i in -10..=10 {
+        f.slab(
+            b,
+            i as f32 * 0.103,
+            0.57,
+            0.148,
+            0.084,
+            0.74,
+            0.164,
+            0xb2ada1,
+        );
+    }
+    for y in [0.29, 0.86] {
+        f.slab(b, 0., y, 0.111, 2.31, 0.064, 0.1, 0xa7a297);
+    }
     let (x, z) = f.at(0., 0.46);
     b.light(x, 2.12, z, 3.78, 0x799deb, 0.65);
 }
@@ -332,37 +349,35 @@ fn staff_door(b: &mut Builder, f: Face) {
 fn kiosk(b: &mut Builder) {
     let f = Face::front(-1.6, -2.32);
     b.block(-1.6, -3.6, 4.14, 2.65);
-    b.mat(Mat::Wood)
-        .box3(-1.6, 0.499, -2.61, 4.04, 0.998, 0.58, WALNUT);
-    b.mat(Mat::Wood)
-        .box3(-1.6, 1.03, -2.61, 4.22, 0.116, 0.78, TRIM);
-    f.slab(b, 0., 0.11, 0.055, 4.17, 0.2, 0.136, DARK);
-    f.slab(b, 0., 0.933, 0.066, 4.11, 0.067, 0.112, BRASS);
-    for i in -5..=5 {
-        f.slab(
-            b,
-            i as f32 * 0.394,
-            0.547,
-            0.032,
-            0.053,
-            0.71,
-            0.073,
-            0x4b2522,
-        );
+    for (mat, data) in [
+        (
+            Mat::Oak,
+            include_bytes!("../assets/models/till.quads").as_slice(),
+        ),
+        (
+            Mat::Terrazzo,
+            include_bytes!("../assets/models/counter.quads").as_slice(),
+        ),
+        (
+            Mat::Brass,
+            include_bytes!("../assets/models/rails.quads").as_slice(),
+        ),
+        (
+            Mat::Ribbed,
+            include_bytes!("../assets/models/ribs.quads").as_slice(),
+        ),
+    ] {
+        b.mat(mat).prop(-1.6, 0., -2.31, data);
     }
-    f.slab(b, 0., 0.556, 0.12, 1.83, 0.467, 0.102, BRASS);
-    f.sign(b, 0.556, 0.183, 1.762, 0.406, "К А С С А", IVORY, 0x542328);
-
+    b.box3(-1.6, 0.51, -2.71, 3.1, 0.98, 0.53, DARK);
+    f.slab(b, 0., 2.862, 0.042, 2.34, 0.602, 0.07, DARK);
+    f.frame(b, 2.862, 0.097, 2.295, 0.561, 0.038, BRASS);
+    f.sign(b, 2.862, 0.12, 2.26, 0.53, "К А С С А", 0x7f2619, 0xffe7b0);
     // Marquee, fluted posts and velvet curtain.
     for s in [-1., 1.] {
         let x = -1.6 + s * 1.909;
         b.box3(x, 0.54, -3.826, 0.17, 1.08, 1.966, WALNUT);
         b.box3(x, 1.06, -3.826, 0.232, 0.092, 1.966, TRIM);
-        b.box3(x, 1.839, -2.63, 0.21, 1.564, 0.21, WALNUT);
-        b.box3(x, 1.838, -2.517, 0.035, 1.184, 0.022, BRASS);
-        for y in [1.175, 1.249, 2.34, 2.406] {
-            b.box3(x, y, -2.63, 0.28, 0.049, 0.28, BRASS);
-        }
         Face::front(-1.6 + s * 1.554, -4.485).sconce(b, 1.946);
     }
     // Folded velvet with a deeper shadow at the returns.
@@ -379,45 +394,10 @@ fn kiosk(b: &mut Builder) {
             if fold < -0.2 { 0x35172a } else { 0x741e32 },
         );
     }
-    for side in [-1., 1.] {
-        let x = -1.6 + side * 1.91;
-        for i in -2..=2 {
-            b.mat(Mat::Metal)
-                .cyl(x + i as f32 * 0.038, 1.796, -2.509, 0.014, 1.041, BRASS);
-        }
-        for (y, r) in [
-            (1.136, 0.197),
-            (1.282, 0.151),
-            (2.316, 0.151),
-            (2.431, 0.194),
-        ] {
-            b.mat(Mat::Metal).cyl(x, y, -2.63, r, 0.034, BRASS);
-        }
-    }
     b.mat(Mat::Wood)
         .box3(-0.86, 1.288, -2.442, 0.266, 0.40, 0.042, DARK);
     b.box3(-0.86, 1.107, -2.442, 0.291, 0.04, 0.14, BRASS);
     b.box3(-1.6, 2.508, -3.601, 4.021, 0.125, 2.141, DARK);
-    f.slab(b, 0., 2.912, -0.234, 4.479, 0.888, 0.458, DARK);
-    f.slab(b, 0., 3.374, -0.23, 4.632, 0.104, 0.633, TRIM);
-    f.frame(b, 2.91, 0.019, 4.211, 0.596, 0.031, BRASS);
-    for (y, w) in [(2.451, 4.55), (2.485, 4.63), (3.442, 4.78)] {
-        f.slab(b, 0., y, -0.21, w, 0.036, 0.673, BRASS);
-    }
-    for y in [2.518, 3.299] {
-        for i in -12..=12 {
-            f.lit(
-                b,
-                i as f32 * 0.172,
-                y,
-                0.043,
-                0.049,
-                0.054,
-                0.049,
-                if i % 7 == 4 { 0xfcb970 } else { 0xfff2c6 },
-            );
-        }
-    }
     b.light(-1.6, 2.849, -1.65, 3.147, 0xffc18a, 0.76);
     b.light(-1.6, 2.274, -3.069, 2.388, 0xffdfba, 0.72);
     b.light(-1.6, 1.858, -4.211, 2.118, 0xff7047, 0.35);
@@ -508,6 +488,9 @@ fn kiosk(b: &mut Builder) {
 }
 
 fn wardrobe(b: &mut Builder) {
+    let frame = Face::front(-5.37, -4.06);
+    frame.slab(b, 0., 2.976, 0., 2.83, 0.65, 0.104, DARK);
+    frame.frame(b, 2.976, 0.072, 2.75, 0.59, 0.026, BRASS);
     b.block(-5.37, -4.142, 2.864, 1.655);
     b.box3(-5.37, 0.553, -3.69, 2.794, 1.106, 0.577, WALNUT);
     b.box3(-5.37, 1.109, -3.69, 2.894, 0.076, 0.717, TRIM);
@@ -776,4 +759,34 @@ fn poster(b: &mut Builder, f: Face, c: u32) {
     f.slab(b, 0., 3.02, 0.18, 0.73, 0.065, 0.27, BRASS);
     f.lit(b, 0., 2.978, 0.24, 0.65, 0.024, 0.09, IVORY);
     b.light(f.x, 2.87, -4.59, 1.45, 0xffda91, 0.87);
+}
+// One moving mesh for all four windows. Each streak stays within its own pane.
+pub fn rain(time: f32) {
+    use crate::bridge::*;
+    let mut mesh = Mesh::default();
+    for (n, (center, right)) in [
+        (vec3(6.867, 0., -1.78), Vec3::Z),
+        (vec3(-6.867, 0., 4.), -Vec3::Z),
+        (vec3(4.65, 0., 5.867), -Vec3::X),
+        (vec3(-4.65, 0., 5.867), -Vec3::X),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for i in 0..68 {
+            let seed = (n * 68 + i) as f32;
+            let u = 2.89 * (seed * 0.618034).fract() - 1.445;
+            let v =
+                1.29 + (seed * 1.72 - time * (0.35 + 0.26 * (seed * 2.7).sin())).rem_euclid(1.71);
+            let tip = center + right * u + Vec3::Y * v;
+            let end = tip + Vec3::Y * (0.034 + 0.06 * (seed * 0.37).fract()) + right * 0.005;
+            let j = mesh.vertices.len() as u16;
+            for p in [tip, tip + right * 0.006, end + right * 0.002, end] {
+                mesh.vertices
+                    .push(Vertex::new2(p, Vec2::ZERO, Color::from_hex(0x607e98)));
+            }
+            mesh.indices.extend([j, j + 1, j + 2, j, j + 2, j + 3]);
+        }
+    }
+    draw_mesh(&mesh);
 }

@@ -19,10 +19,15 @@ pub enum Material {
     Concrete,
     Paper,
     Stain,
+    Terrazzo,
+    Oak,
+    Ribbed,
+    Brass,
 }
 use self::Material::*;
-const TILES: [Material; 12] = [
+const TILES: [Material; 16] = [
     Plain, Plaster, Wood, Fabric, Linoleum, Metal, Rust, Brick, Carpet, Concrete, Paper, Stain,
+    Terrazzo, Oak, Ribbed, Brass,
 ];
 const N: u16 = 128;
 impl Material {
@@ -41,6 +46,10 @@ impl Material {
             Concrete => ("concrete", 2.7),
             Paper => ("paper", 0.24),
             Stain => ("stain", 1.),
+            Terrazzo => ("terrazzo", 2.8),
+            Oak => ("oak", 1.38),
+            Ribbed => ("ribbed", 1.),
+            Brass => ("brass", 1.),
         }
     }
     pub fn uv(self, p: Vec3, n: Vec3) -> Vec2 {
@@ -81,7 +90,7 @@ fn sample(m: Material, p: Vec2) -> Color {
     let mut tint = Vec3::ONE;
     let mut alpha = 1.;
     let level = match m {
-        Plain => return WHITE,
+        Plain | Terrazzo | Oak | Ribbed | Brass => return WHITE,
         Plaster => {
             0.86 + 0.19 * blot + 0.17 * grit - 0.21 * (streak + blot - 0.12).max(0.) - 0.1 * groove
         }
@@ -137,7 +146,7 @@ fn sample(m: Material, p: Vec2) -> Color {
     Color::new(c.x, c.y, c.z, alpha)
 }
 fn generate(m: Material) -> Image {
-    if m == Plain {
+    if matches!(m, Plain | Terrazzo | Oak | Ribbed | Brass) {
         return Image::gen_image_color(1, 1, WHITE);
     }
     let mut img = Image::gen_image_color(N, N, WHITE);

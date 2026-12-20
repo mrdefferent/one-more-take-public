@@ -8,7 +8,7 @@ impl Prints {
                 include_bytes!(concat!("../assets/prints/", $name, ".png")).as_slice()
             };
         }
-        Self(
+        let mut prints = Self(
             [
                 image!("booth"),
                 image!("viewer"),
@@ -23,7 +23,19 @@ impl Prints {
                 image!("times"),
             ]
             .map(|bytes| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))),
-        )
+        );
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                for (id, name) in [(6, "left"), (7, "right"), (8, "wardrobe")] {
+                    if let Some(tex) =
+                        poster(&dir.join(format!("assets/posters/{name}.png")), id == 8)
+                    {
+                        prints.0[id] = tex;
+                    }
+                }
+            }
+        }
+        prints
     }
     fn face(&self, id: usize, at: Vec3, right: Vec3, up: Vec3, l: f32) {
         let vertices = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
@@ -55,9 +67,9 @@ impl Prints {
         }
         self.face(
             8,
-            vec3(-1.6, 2.91, -2.296),
-            Vec3::X * 4.18,
-            Vec3::Y * 0.579,
+            vec3(-5.37, 2.976, -3.995),
+            Vec3::X * 2.72,
+            Vec3::Y * 0.56,
             1.38,
         );
         for (x, z, w, d) in [(-1.6, 0.87, 2.82, 6.29), (3.75, -2.25, 2.35, 5.47)] {
@@ -125,4 +137,29 @@ impl Prints {
             }
         }
     }
+}
+
+// Letterbox local artwork so portrait prints and panoramic frames never distort faces.
+fn poster(path: &std::path::Path, wide: bool) -> Option<Texture2D> {
+    if path.metadata().ok()?.len() > 12_000_000 {
+        return None;
+    }
+    let (w, h) = image::image_dimensions(path).ok()?;
+    if w.max(h) > 4096 || w.min(h) == 0 {
+        return None;
+    }
+    let (w, h) = if wide { (1458, 300) } else { (536, 780) };
+    let src = image::open(path).ok()?.thumbnail(w, h).to_rgba8();
+    let mut dest = image::RgbaImage::from_pixel(w, h, image::Rgba([36, 24, 23, 255]));
+    image::imageops::overlay(
+        &mut dest,
+        &src,
+        ((w - src.width()) / 2).into(),
+        ((h - src.height()) / 2).into(),
+    );
+    Some(Texture2D::from_image(&Image {
+        width: w as u16,
+        height: h as u16,
+        bytes: dest.into_raw(),
+    }))
 }
