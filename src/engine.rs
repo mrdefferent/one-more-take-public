@@ -27,7 +27,7 @@ pub fn start() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: crate::TITLE.into(),
-                resolution: (1280., 720.).into(),
+                resolution: (1280_f32, 720_f32).into(),
                 ..default()
             }),
             ..default()
