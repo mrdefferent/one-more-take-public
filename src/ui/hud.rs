@@ -31,8 +31,10 @@ impl Game {
                         ""
                     }
                 )
+            } else if self.events.trigger.pull > 0. {
+                format!("Натяжение    {:.0}%", self.events.trigger.pull * 100.)
             } else {
-                "1   ПУПУЕ    /    ЛКМ".to_string()
+                "1   ПУПУЕ    /   зажми ЛКМ".to_string()
             };
             u.rect(30., 639., 275., 59., 0x09060a, 0.69);
             u.txt(
@@ -46,7 +48,11 @@ impl Game {
             u.rect(
                 43.,
                 688.,
-                245. * (1. - r.charge / crate::game::RELOAD).clamp(0., 1.),
+                245. * if self.events.trigger.pull > 0. {
+                    self.events.trigger.pull
+                } else {
+                    (1. - r.charge / crate::game::RELOAD).clamp(0., 1.)
+                },
                 2.,
                 GOLD,
                 1.,

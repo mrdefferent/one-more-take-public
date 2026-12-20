@@ -1,26 +1,13 @@
 use super::*;
 
-// Shared firing parameters, independent of the equipped item's sprite.
-struct Weapon {
-    range: f32,
-    cone_cos: f32,
-    recharge: f32,
-    stun: f32,
-    damage: u8,
-    sound: &'static str,
-}
-const FLASH: Weapon = Weapon {
-    range: 6.,
-    cone_cos: 0.85,
-    recharge: 2.6,
-    stun: 1.7,
-    damage: 1,
-    sound: "pupue",
-};
-pub const RELOAD: f32 = FLASH.recharge;
+pub const RELOAD: f32 = 0.92;
 const PLACES: [Vec2; 2] = [vec2(40., -7.), vec2(49., -18.)];
 #[derive(Default)]
 pub struct Encounters {
+    pub cans: Option<[flight::Can; 4]>,
+    pub lure: Option<Vec2>,
+    pub trigger: flight::Trigger,
+    pub shot: Option<Shot>,
     pub double: bool,
     pub visitors: [Option<Vec2>; 2],
     pub flash: f32,
@@ -34,51 +21,24 @@ pub struct Encounters {
 fn clear(a: Vec2, b: Vec2, blocks: &[Block]) -> bool {
     !blocks.iter().any(|wall| wall.cuts(a, b))
 }
-fn in_beam(eye: Vec3, dir: Vec3, pos: Vec2, blocks: &[Block]) -> bool {
-    let delta = vec3(pos.x, 1.44, pos.y) - eye;
-    delta.length() <= FLASH.range
-        && dir.dot(delta.normalize_or_zero()) > FLASH.cone_cos
-        && clear(eye.xz(), pos, blocks)
-}
 impl Encounters {
-    fn shoot(
-        &mut self,
-        r: &mut Run,
-        eye: Vec3,
-        dir: Vec3,
-        enemy: Vec2,
-        blocks: &[Block],
-    ) -> &'static str {
-        let heavy = r.kit.heavy;
-        if heavy {
-            r.kit.rockets -= 1;
-            r.kit.loaded = false;
-        }
-        let aim = |p: Vec2| {
-            if heavy {
-                let delta = vec3(p.x, 1.3, p.y) - eye;
-                delta.length() < 15.
-                    && delta.normalize_or_zero().dot(dir) > 0.92
-                    && clear(eye.xz(), p, blocks)
-            } else {
-                in_beam(eye, dir, p, blocks)
-            }
+    fn impact(&mut self, r: &mut Run, shot: Shot, enemy: Vec2, blocks: &[Block]) -> &'static str {
+        let aim = |p: Vec2, top: f32| {
+            let y = shot.pos.y;
+            let d = p.distance(shot.pos.xz()).hypot(y - y.clamp(0.08, top));
+            d <= if shot.heavy { 2.25 } else { 0.49 } && clear(shot.pos.xz(), p, blocks)
         };
-        r.charge = if heavy { 0.62 } else { RELOAD };
-        self.flash = 0.16;
         let mut hit = false;
         for (i, p) in self.visitors.iter_mut().enumerate() {
-            if p.is_some_and(aim) {
+            if p.is_some_and(|v| aim(v, if i == 1 { 1.54 } else { 2.22 })) {
                 *p = None;
                 r.exposed |= 1 << i;
                 hit = true;
             }
         }
-        if r.haunt() && !r.usher_gone && aim(enemy) {
-            r.usher_hits = r
-                .usher_hits
-                .saturating_add(if heavy { 3 } else { FLASH.damage });
-            self.stun = FLASH.stun;
+        if r.haunt() && !r.usher_gone && aim(enemy, 2.22) {
+            r.usher_hits = r.usher_hits.saturating_add(if shot.heavy { 3 } else { 1 });
+            self.stun = 1.7;
             if r.usher_hits >= 3 {
                 r.usher_gone = true;
                 return "Плёнка осыпалась.";
@@ -107,10 +67,18 @@ impl Game {
         e.grace = (e.grace - dt).max(0.);
         e.cooldown = (e.cooldown - dt).max(0.);
         if r.zone() != 3 || self.nook.is_some() {
+            e.trigger = Default::default();
+            e.shot = None;
             e.double = false;
             e.visitors = [None; 2];
             e.exposure = [0.; 2];
             return;
+        }
+        for can in e.cans.get_or_insert_with(flight::cans) {
+            if can.tick(dt, blocks) {
+                self.audio
+                    .local("metal", 0.35 / (1. + can.pos.xz().distance(player) * 0.23));
+            }
         }
         if is_key_pressed(KeyCode::Key1) {
             r.kit.heavy = false;
@@ -126,7 +94,53 @@ impl Game {
             r.charge = 1.5;
             self.audio.fx("cut");
         }
-        if fire && r.charge <= 0. {
+        if let Some(mut shot) = e.shot.take() {
+            if shot.burst > 0. {
+                shot.burst -= dt;
+                if shot.burst > 0. {
+                    e.shot = Some(shot);
+                }
+            } else {
+                let targets = [
+                    e.visitors[0],
+                    e.visitors[1],
+                    (r.haunt() && !r.usher_gone).then_some(enemy),
+                ];
+                if shot.advance(dt, blocks, targets) {
+                    for can in e.cans.get_or_insert_with(flight::cans) {
+                        can.kick(shot, blocks);
+                    }
+                    if let Some(Point(_, p, _)) = POINTS
+                        .iter()
+                        .find(|Point(id, p, _)| *id == Spot::Lure && p.distance(shot.pos) < 0.85)
+                    {
+                        e.lure = Some(p.xz());
+                        self.audio.local("metal", 0.65);
+                    }
+                    let result = e.impact(r, shot, enemy, blocks);
+                    if shot.heavy {
+                        self.audio
+                            .local("boom", 1. / (1. + 0.06 * player.distance(shot.pos.xz())));
+                    }
+                    if !result.is_empty() {
+                        self.toast = (result, 1.2);
+                    }
+                    if r.usher_gone {
+                        self.chase = false;
+                    }
+                }
+                e.shot = Some(shot);
+            }
+        }
+        let ready = r.charge <= 0. && e.shot.is_none_or(|s| s.burst > 0.);
+        let launch = if !ready || r.kit.heavy {
+            e.trigger = Default::default();
+            ready && fire
+        } else {
+            e.trigger
+                .tick(dt, fire, is_mouse_button_down(MouseButton::Left))
+        };
+        if launch {
             if r.kit.heavy && (!r.kit.loaded || r.kit.rockets == 0) {
                 self.toast = (
                     if r.kit.rockets == 0 {
@@ -138,15 +152,17 @@ impl Game {
                 );
                 return;
             }
-            let result = e.shoot(r, eye, dir, enemy, blocks);
-            self.audio
-                .fx(if r.kit.heavy { "boom" } else { FLASH.sound });
-            if !result.is_empty() {
-                self.audio.fx("cut");
-                self.toast = (result, 1.2);
-            }
-            if r.usher_gone {
-                self.chase = false;
+            e.shot = Some(Shot::launch(eye, dir, r.kit.heavy, e.trigger.pull));
+            e.trigger = Default::default();
+            e.flash = 0.16;
+            if r.kit.heavy {
+                r.kit.rockets -= 1;
+                r.kit.loaded = false;
+                r.charge = 0.62;
+                self.audio.fx("crack");
+            } else {
+                r.charge = RELOAD;
+                self.audio.fx("pupue");
             }
             return;
         }
@@ -262,20 +278,7 @@ impl Game {
 mod tests {
     use super::*;
     #[test]
-    fn beam_respects_range_direction_and_walls() {
-        let pos = vec2(0., -3.);
-        let eye = vec3(0., 1.6, 0.);
-        let wall = Block {
-            min: vec2(-1., -2.),
-            max: vec2(1., -1.),
-        };
-        assert!(in_beam(eye, Vec3::NEG_Z, pos, &[]));
-        assert!(!in_beam(eye, Vec3::Z, pos, &[]));
-        assert!(!in_beam(eye, Vec3::NEG_Z, pos, &[wall]));
-        assert!(!in_beam(eye, Vec3::NEG_Z, pos * 3., &[]));
-    }
-    #[test]
-    fn flash_burns_prints_and_third_hit_survives_save() {
+    fn flight_damage_only_triggers_at_impact() {
         let mut r = Run {
             x: 40.,
             z: 0.,
@@ -286,14 +289,39 @@ mod tests {
             visitors: [Some(vec2(40., -2.)), Some(vec2(40., 3.))],
             ..Default::default()
         };
-        for _ in 0..3 {
+        let enemy = vec2(40., -4.);
+        for _ in 0..4 {
             assert!(!r.usher_gone);
-            e.shoot(&mut r, vec3(40., 1.6, 0.), Vec3::NEG_Z, vec2(40., -4.), &[]);
+            let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, false, 1.);
+            let targets = [e.visitors[0], e.visitors[1], Some(enemy)];
+            assert!(!shot.advance(0.01, &[], targets));
+            assert!(shot.advance(0.6, &[], targets));
+            e.impact(&mut r, shot, enemy, &[]);
         }
         let copy: Run = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
         assert!(copy.usher_gone);
         assert_eq!(copy.exposed, 1);
-        assert_eq!(copy.charge, RELOAD);
+    }
+    #[test]
+    fn blasts_respect_walls() {
+        let mut r = Run {
+            x: 40.,
+            z: 0.,
+            stage: Stage::Tape,
+            ..Run::default()
+        };
+        let mut e = Encounters::default();
+        let mut shot = Shot::launch(vec3(40., 1.6, 0.), Vec3::NEG_Z, true, 1.);
+        let wall = Block {
+            min: vec2(39., -2.1),
+            max: vec2(41., -2.),
+        };
+        let enemy = vec2(40., -3.);
+        assert!(shot.advance(0.3, &[wall], [None; 3]));
+        e.impact(&mut r, shot, enemy, &[wall]);
+        assert!(!r.usher_gone);
+        e.impact(&mut r, shot, enemy, &[]);
+        assert!(r.usher_gone);
     }
     #[test]
     fn prints_start_in_open_space() {

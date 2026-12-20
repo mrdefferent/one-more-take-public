@@ -11,6 +11,8 @@ use crate::{
 use bevy_ecs::prelude::{Schedule, World};
 use macroquad::prelude::*;
 mod encounters;
+mod flight;
+pub use flight::Shot;
 mod tools;
 pub use encounters::RELOAD;
 pub struct Game {
@@ -290,6 +292,9 @@ impl Game {
             danger = Threat::default();
         }
         Frame {
+            pull: self.events.trigger.pull,
+            cans: self.events.cans.map(|items| items.map(|c| (c.pos, c.roll))),
+            shot: self.events.shot,
             double: self.events.double,
             visitors: self.events.visitors,
             flash: if self.prefs.reduced {
@@ -365,6 +370,7 @@ impl Game {
         self.audio.tick(zone, levels, dist, dt);
         let changed = play != self.grab;
         if changed {
+            self.events.trigger = Default::default();
             set_cursor_grab(play);
             show_mouse(!play);
             self.grab = play;
@@ -638,6 +644,7 @@ impl Game {
             blocks,
             !changed && is_mouse_button_pressed(MouseButton::Left),
         );
+        lure = lure.or(self.events.lure.take());
         if self.run.kit.hp == 0 {
             return;
         }

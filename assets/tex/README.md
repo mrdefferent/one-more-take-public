@@ -30,3 +30,5 @@
 - [Blue Plaster Weathered, Poly Haven](https://polyhaven.com/a/blue_plaster_weathered) — plaster.png
 - [Denim Fabric, Poly Haven](https://polyhaven.com/a/denim_fabric) — fabric.png
 - [Concrete Floor Worn 001, Poly Haven](https://polyhaven.com/a/concrete_floor_worn_001) — concrete.png
+
+- [Rusty Metal 02, Poly Haven](https://polyhaven.com/a/rusty_metal_02) — metal.png, CC0, версия 0.5.1.

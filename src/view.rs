@@ -89,6 +89,9 @@ pub struct View {
     target: RenderTarget,
 }
 pub struct Frame {
+    pub cans: Option<[(Vec3, f32); 4]>,
+    pub shot: Option<crate::game::Shot>,
+    pub pull: f32,
     pub eye: Vec3,
     pub dir: Vec3,
     pub title: bool,
@@ -309,6 +312,19 @@ impl View {
         );
         let [a, b] = f.visitors.map(|v| v.unwrap_or(vec2(-80., 0.)));
         self.mat.set_uniform("Guests", vec4(a.x, a.y, b.x, b.y));
+        let spark = f
+            .shot
+            .filter(|_| !f.reduced && wing && !f.title)
+            .map_or(Vec4::ZERO, |s| {
+                s.pos.extend(if s.burst > 0. {
+                    s.burst * if s.heavy { 4. } else { 1.4 }
+                } else if s.heavy {
+                    0.55
+                } else {
+                    0.3
+                })
+            });
+        self.mat.set_uniform("Spark", spark);
         self.mat.set_uniform("Eye", eye.extend(flicker));
         self.mat
             .set_uniform("Beam", dir.extend(if !f.title && r.lamp { 1. } else { 0. }));
@@ -398,6 +414,36 @@ impl View {
         }
         gl_use_default_material();
         if wing && !f.title {
+            if let Some(cans) = f.cans {
+                for (pos, roll) in cans {
+                    if eye.distance_squared(pos) > 144. {
+                        continue;
+                    }
+                    let color = if r.lamp { 0x706e65 } else { 0x343539 };
+                    draw_cylinder(
+                        pos - Vec3::Y * 0.046,
+                        0.143,
+                        0.143,
+                        0.086,
+                        None,
+                        Color::from_hex(color),
+                    );
+                    draw_cylinder(
+                        pos + Vec3::Y * 0.033,
+                        0.148,
+                        0.148,
+                        0.015,
+                        None,
+                        Color::from_hex(0x565954),
+                    );
+                    draw_cube(
+                        pos + vec3(0.078 * roll.sin(), 0.05, 0.078 * roll.cos()),
+                        vec3(0.058, 0.004, 0.029),
+                        None,
+                        Color::from_hex(0x9a693f),
+                    );
+                }
+            }
             for (i, p) in f.visitors.iter().enumerate() {
                 if let Some(p) = p {
                     usher::visitor(i, *p, eye, t, if r.lamp { 0.83 } else { 0.38 } + f.flash);
@@ -493,7 +539,10 @@ impl View {
             }
         }
         if wing && !f.title && !f.peek && !f.zoom && f.grip.is_none() {
-            usher::hands(r, eye, dir, t, f.reduced);
+            if let Some(shot) = f.shot {
+                usher::projectile(shot, f.reduced);
+            }
+            usher::hands(r, &f, &self.surfaces);
         }
         if f.quality > 0 {
             let size = vec2(self.glow.texture.width(), self.glow.texture.height());

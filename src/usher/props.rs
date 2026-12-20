@@ -1,8 +1,7 @@
 use super::*;
-use crate::story::Run;
 
 impl Figure {
-    fn prop(light: f32) -> Self {
+    pub(super) fn prop(light: f32) -> Self {
         Self {
             mesh: Mesh {
                 vertices: Vec::with_capacity(1600),
@@ -15,7 +14,7 @@ impl Figure {
     fn rod(&mut self, a: Vec3, b: Vec3, r: f32, c: u32) {
         self.limb(a, b, r, r, c)
     }
-    fn glove(&mut self, p: Vec3, side: f32) {
+    pub(super) fn glove(&mut self, p: Vec3, side: f32) {
         let cuff = p + vec3(0.044 * side, -0.055, 0.09);
         self.limb(
             cuff + vec3(side * 0.13, -0.115, 0.18),
@@ -46,70 +45,13 @@ impl Figure {
             0xe4ad85,
         );
     }
-    fn item(&mut self, id: usize, held: bool, pull: f32) {
+    fn item(&mut self, id: usize) {
         let o = vec3(0., 1.5, 0.);
         match id {
-            4 => {
-                let tip = o + vec3(0., -0.085, 0.075 * pull);
-                for side in [-1., 1.] {
-                    let a = o + vec3(side * 0.179, 0.029, 0.);
-                    let b = o + vec3(side * 0.081, 0.035, 0.036 * pull);
-                    let c = tip + Vec3::X * side * 0.021;
-                    self.face([o + vec3(0., 0.034, 0.045 * pull), b, c, tip], 0xe4a5ba);
-                    self.face(
-                        [
-                            o + vec3(0., 0.034, -0.018),
-                            b - Vec3::Z * 0.026,
-                            c - Vec3::Z * 0.02,
-                            tip - Vec3::Z * 0.02,
-                        ],
-                        0xac637f,
-                    );
-                    for z in [0., -0.023] {
-                        self.rod(a, b + Vec3::Z * z, 0.007, 0xf6c4cd);
-                    }
-                    self.rod(b, c, 0.005, 0xf9d9cc);
-                    self.rod(b, o + vec3(0., 0.034, 0.045 * pull), 0.007, 0xffebdc);
-                    self.rod(
-                        o + vec3(0., 0.021, 0.052 * pull),
-                        o + vec3(0.019 * side, 0.028, 0.055 * pull),
-                        0.007,
-                        0x9a253d,
-                    );
-                    for k in 0..4 {
-                        self.rod(
-                            b.lerp(c, k as f32 * 0.22),
-                            b.lerp(c, k as f32 * 0.22) + Vec3::X * side * 0.006,
-                            0.004,
-                            0xffefe1,
-                        );
-                    }
-                    if held {
-                        self.glove(a, side);
-                    }
-                }
-            }
+            4 => self.silk(0.13),
             5 => {
-                let z = |d| o + Vec3::Z * d;
-                self.rod(z(-0.29), z(0.19), 0.046, 0x4d5646);
-                self.rod(z(-0.087), z(0.11), 0.05, 0x985233);
-                for d in [-0.28, -0.234, -0.1, 0.11, 0.17] {
-                    self.rod(z(d), z(d + 0.018), 0.054, 0x252a2b);
-                }
-                if !held || pull > 0. {
-                    self.limb(z(-0.29), z(-0.389), 0.042, 0.068, 0x676a44);
-                    self.limb(z(-0.389), z(-0.55), 0.068, 0.006, 0x565c3e);
-                } else {
-                    self.rod(z(-0.29), z(-0.301), 0.036, INK);
-                }
-                self.rod(z(-0.23), z(-0.23) + Vec3::Y * 0.095, 0.009, 0x303635);
-                for d in [-0.17, 0.018] {
-                    let handle = z(d) - Vec3::Y * 0.11;
-                    self.rod(z(d), handle, 0.023, 0x393330);
-                    if held {
-                        self.glove(handle + Vec3::Y * 0.027, if d < 0. { -1. } else { 1. });
-                    }
-                }
+                self.launcher(true);
+                self.stock();
             }
             1 => {
                 for d in [-0.04, 0.04] {
@@ -167,42 +109,11 @@ impl Figure {
         }
     }
 }
-pub fn hands(r: &Run, eye: Vec3, dir: Vec3, t: f32, reduced: bool) {
-    let heavy = r.kit.heavy;
-    let charge = r.charge;
-    let pull = 1. - (charge / 2.6).min(1.);
-    let mut f = Figure::prop(if r.lamp { 0.86 } else { 0.46 });
-    f.item(
-        if heavy { 5 } else { 4 },
-        true,
-        if heavy && !r.kit.loaded { 0. } else { pull },
-    );
-    let right = dir.cross(Vec3::Y).normalize_or_zero();
-    let up = right.cross(dir);
-    let sway = if reduced { 0. } else { 0.004 * (t * 2.2).sin() };
-    let lift = if heavy {
-        (charge.min(1.5) * 2.094).sin() * 0.091
-    } else {
-        0.055 * (1. - pull)
-    };
-    let offset = if heavy {
-        vec3(0.225, -0.158 - lift, -0.46)
-    } else {
-        vec3(0.115, -0.186 - lift, -0.575)
-    };
-    let rot = Quat::from_rotation_y(if heavy { 0.24 } else { -0.12 })
-        * Quat::from_rotation_x(if heavy { 0.14 + lift } else { 0. });
-    for v in &mut f.mesh.vertices {
-        let q = rot * (v.position - 1.5 * Vec3::Y) + offset;
-        v.position = eye + right * q.x + up * (q.y + sway) - dir * q.z;
-    }
-    draw_mesh(&f.mesh);
-}
 pub fn preview(id: usize, center: Vec2, scale: f32, t: f32) {
     let mut f = Figure::prop(1.);
-    f.item(id, false, 0.7);
+    f.item(id);
     let rot = Quat::from_rotation_x(0.35) * Quat::from_rotation_y(t);
-    let size = if id == 5 { 167. } else { 373. } * scale;
+    let size = if id == 5 { 134. } else { 373. } * scale;
     let mut faces: Vec<_> = f
         .mesh
         .indices

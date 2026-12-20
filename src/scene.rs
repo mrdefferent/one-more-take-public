@@ -378,8 +378,12 @@ pub fn material() -> Material {
       varying highp vec3 pos; varying mediump vec3 base;
       varying mediump vec2 uv;
       varying mediump vec4 baked;
-      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail,Guests;
+      uniform vec4 Eye,Beam,Air,Night,Shadow,Detail,Guests,Spark;
       uniform sampler2D Texture;
+      float tube(vec2 uv,float z){
+        vec2 q=max(abs(uv-vec2(40.,z))-vec2(.68,.09),vec2(0.));
+        return 1./(1.+dot(q,q)*13.);
+      }
       float contact(vec2 center){
          vec2 q=pos.xz-center;
          vec2 axis=normalize(center-Eye.xz+vec2(.0001));
@@ -495,12 +499,23 @@ pub fn material() -> Material {
             }
         }
         result+=paint*vec3(.92,.97,1.)*Detail.w*3.6/(1.+.16*d*d);
+        if(Spark.w>0. && Detail.x>.5){
+            vec3 delta=pos-Spark.xyz;
+            result+=paint*vec3(1.,.43,.24)*Spark.w/(1.+dot(delta,delta)*2.7);
+        }
         if(Detail.x>.5 && pos.y<.14 && baked.w<.5){
            float occlusion=max(contact(Guests.xy),contact(Guests.zw));
            occlusion=max(occlusion,contact(Shadow.xy));
            if(pos.x<20.) occlusion=max(occlusion,contact(vec2(-1.6,-3.45)));
            float wet=smoothstep(.22,.85,albedo.r)*pow(1.-abs(ray.y/d),3.);
            result+=vec3(.035,.047,.055)*wet*lamp;
+           if(abs(pos.x-40.)<1.94 && abs(Eye.x-40.)<2. && pos.y<.01 && ray.y<-.01){
+             // Intersect the reflected view ray with the four fluorescent tubes.
+             vec2 hit=pos.xz+ray.xz*(2.968/-ray.y)+.12*(pattern.rg-.8);
+             vec3 bulbs=vec3(1.,.62,.31)*tube(hit,-1.)+vec3(.48,.76,.91)*tube(hit,-10.)
+               +vec3(1.,.37,.25)*tube(hit,-18.)+vec3(.62,.91,.92)*tube(hit,-24.);
+             result+=bulbs*(.045+.19*wet)*Night.w*Eye.w;
+           }
            result*=1.-.68*occlusion*(1.-smoothstep(.03,.14,pos.y));
         }
         // Soft shoulder preserves detail on the backlit editing table.
@@ -518,7 +533,7 @@ pub fn material() -> Material {
                 depth_test: Comparison::LessOrEqual,
                 ..Default::default()
             },
-            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail","Guests"]
+            uniforms: ["Eye", "Beam", "Air", "Night", "Shadow", "Detail","Guests","Spark"]
                 .map(|name| UniformDesc::new(name, UniformType::Float4))
                 .into(),
         },

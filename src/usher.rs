@@ -718,5 +718,7 @@ mod tests {
     }
 }
 
+mod gear;
 mod props;
-pub use props::{hands, preview, visitor};
+pub use gear::{hands, projectile};
+pub use props::{preview, visitor};
