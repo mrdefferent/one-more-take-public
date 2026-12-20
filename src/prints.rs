@@ -1,6 +1,6 @@
 //! A single textured face for printed details. Depth testing is shared with the room.
 use crate::bridge::*;
-pub struct Prints([Texture2D; 6]);
+pub struct Prints([Texture2D; 11]);
 impl Prints {
     pub fn new() -> Self {
         macro_rules! image {
@@ -16,6 +16,11 @@ impl Prints {
                 image!("dial"),
                 image!("staff0"),
                 image!("staff1"),
+                image!("pass"),
+                image!("two"),
+                image!("october"),
+                image!("runner"),
+                image!("times"),
             ]
             .map(|bytes| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))),
         )
@@ -37,6 +42,34 @@ impl Prints {
             indices: vec![0, 1, 2, 0, 2, 3],
             texture: Some(self.0[id].clone()),
         });
+    }
+    pub fn foyer(&self) {
+        for (id, x) in [(6, 1.14), (7, 6.03)] {
+            self.face(
+                id,
+                vec3(x, 2.117, -4.895),
+                Vec3::X * 1.077,
+                Vec3::Y * 1.57,
+                1.12,
+            );
+        }
+        self.face(
+            8,
+            vec3(-1.6, 2.91, -2.296),
+            Vec3::X * 4.18,
+            Vec3::Y * 0.579,
+            1.38,
+        );
+        for (x, z, w, d) in [(-1.6, 0.87, 2.82, 6.29), (3.75, -2.25, 2.35, 5.47)] {
+            self.face(9, vec3(x, 0.014, z), Vec3::X * w, -Vec3::Z * d, 0.85);
+        }
+        self.face(
+            10,
+            vec3(-0.86, 1.303, -2.418),
+            Vec3::X * 0.242,
+            Vec3::Y * 0.344,
+            1.,
+        );
     }
     pub fn room(&self, wing: bool, eye: Vec3) {
         if !wing {

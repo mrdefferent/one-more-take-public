@@ -189,6 +189,23 @@ impl Builder {
             m.vertices.push(v);
         }
     }
+    // Static Blender props share the room's bake, material groups and vertex budget.
+    pub fn prop(&mut self, x: f32, y: f32, z: f32, data: &[u8]) {
+        const STRIDE: usize = 4 + 4 * 12;
+        assert_eq!(data.len() % STRIDE, 0);
+        self.start();
+        for face in data.chunks_exact(STRIDE) {
+            let color = u32::from_le_bytes(face[..4].try_into().unwrap());
+            let p = std::array::from_fn(|i| {
+                let value = |j: usize| {
+                    let offset = 4 + i * 12 + j * 4;
+                    f32::from_le_bytes(face[offset..offset + 4].try_into().unwrap())
+                };
+                vec3(x + value(0), y + value(1), z + value(2))
+            });
+            self.quad(p, color, 1.);
+        }
+    }
     pub fn stain(&mut self, x: f32, y: f32, z: f32, w: f32, d: f32) {
         self.mat(Mat::Stain).start();
         let p = vec3(x - w * 0.5, y, z - d * 0.5);
@@ -381,10 +398,18 @@ fn time_static_lighting() {
 }
 #[test]
 fn room_batches_stay_inside_limits() {
-    for build in [crate::hall::build, crate::backrooms::build] {
+    for (build, solid) in [
+        (crate::hall::build as fn(&mut Builder), true),
+        (crate::backrooms::build, true),
+        (crate::foyer::build, false),
+    ] {
         let mut b = Builder::default();
         build(&mut b);
-        assert!(!b.solids.is_empty());
+        if solid {
+            assert!(!b.solids.is_empty());
+        }
+        assert!(!b.meshes.is_empty());
+        assert!(!b.blocks.is_empty());
         let mut count = 0;
         for m in b.meshes.values().flatten() {
             assert!(m.vertices.len() <= 9600 && m.indices.len() <= 20000);

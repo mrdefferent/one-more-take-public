@@ -80,6 +80,7 @@ impl Face {
         let (x, z) = self.at(0., -0.09);
         let (a, d) = self.size(w, 0.18);
         b.mat(Mat::Plaster).wall(x, 1.8, z, a, 3.6, d, 0x7f7260);
+        b.mat(Mat::Wood);
         self.slab(b, 0., 0.56, 0.027, w, 1.12, 0.065, WALNUT);
         let n = (w / 0.56).round() as i32;
         for i in 0..n {
@@ -142,8 +143,8 @@ pub fn build(b: &mut Builder) {
     photobooth(b);
     telephone(b);
     waiting_area(b);
-    poster(b, north.offset(6.03, 0.), "Д В О Е", 0x8a2d2e);
-    poster(b, north.offset(1.14, 0.), "ПЕРЕВАЛ", 0x2c5259);
+    poster(b, north.offset(6.03, 0.), 0x8a2d2e);
+    poster(b, north.offset(1.14, 0.), 0x2c5259);
     for f in [
         east.offset(-3.95, 0.),
         east.offset(2.14, 0.),
@@ -179,28 +180,7 @@ fn floors_and_lights(b: &mut Builder) {
     }
     // Woven runners from the entrance to the ticket counter and hall.
     for (x, z, w, d) in [(-1.6, 0.87, 2.84, 6.31), (3.75, -2.25, 2.37, 5.49)] {
-        b.box3(x, 0.006, z, w, 0.012, d, 0x6e2732);
-        for s in [-1., 1.] {
-            for (off, c, tw) in [
-                (0.065, BRASS, 0.035),
-                (0.19, 0xc68b53, 0.024),
-                (0.24, 0x973741, 0.043),
-            ] {
-                b.box3(x + (w * 0.5 - off) * s, 0.016, z, tw, 0.008, d, c);
-                b.box3(x, 0.016, z + (d * 0.5 - off) * s, w - 0.46, 0.008, tw, c);
-            }
-            for i in 0..21 {
-                b.box3(
-                    x + (w * 0.5 - 0.13) * s,
-                    0.016,
-                    z + (i as f32 - 10.) * (d - 0.31) / 20.,
-                    0.069,
-                    0.008,
-                    0.094,
-                    0xd8a15f,
-                );
-            }
-        }
+        b.mat(Mat::Carpet).box3(x, 0.006, z, w, 0.012, d, 0x53242b);
     }
     b.box3(0., 3.655, 0.5, 14., 0.11, 11., 0xaf9576);
     for x in [-3.39, 1.33] {
@@ -212,6 +192,9 @@ fn floors_and_lights(b: &mut Builder) {
     }
     for x in [-4.94, -1.2, 3.75] {
         for z in [-1.44, 2.62] {
+            if x == -1.2 && z < 0. {
+                continue;
+            }
             b.cyl(x, 3.405, z, 0.034, 0.39, BRASS);
             b.cyl(x, 3.21, z, 0.44, 0.069, DARK);
             b.cyl(x, 3.1, z, 0.374, 0.16, IVORY);
@@ -382,33 +365,45 @@ fn kiosk(b: &mut Builder) {
         }
         Face::front(-1.6 + s * 1.554, -4.485).sconce(b, 1.946);
     }
-    for i in 0..52 {
-        let x = -1.6 + (i as f32 - 25.5) * 0.074;
-        let c = [0x952334, 0xbd3a41, 0x81222d, 0x511925][i % 4];
-        b.box3(
+    // Folded velvet with a deeper shadow at the returns.
+    for i in 0..96 {
+        let x = -1.6 + (i as f32 - 47.5) * 0.04;
+        let fold = (i as f32 * PI / 3. + (x * 4.).sin() * 0.55).sin();
+        b.mat(Mat::Fabric).box3(
             x,
             1.69,
-            -4.693 + (i % 3) as f32 * 0.023,
-            0.076,
+            -4.68 + fold * 0.064,
+            0.041,
             3.348,
             0.086,
-            c,
+            if fold < -0.2 { 0x35172a } else { 0x741e32 },
         );
     }
+    for side in [-1., 1.] {
+        let x = -1.6 + side * 1.91;
+        for i in -2..=2 {
+            b.mat(Mat::Metal)
+                .cyl(x + i as f32 * 0.038, 1.796, -2.509, 0.014, 1.041, BRASS);
+        }
+        for (y, r) in [
+            (1.136, 0.197),
+            (1.282, 0.151),
+            (2.316, 0.151),
+            (2.431, 0.194),
+        ] {
+            b.mat(Mat::Metal).cyl(x, y, -2.63, r, 0.034, BRASS);
+        }
+    }
+    b.mat(Mat::Wood)
+        .box3(-0.86, 1.288, -2.442, 0.266, 0.40, 0.042, DARK);
+    b.box3(-0.86, 1.107, -2.442, 0.291, 0.04, 0.14, BRASS);
     b.box3(-1.6, 2.508, -3.601, 4.021, 0.125, 2.141, DARK);
     f.slab(b, 0., 2.912, -0.234, 4.479, 0.888, 0.458, DARK);
     f.slab(b, 0., 3.374, -0.23, 4.632, 0.104, 0.633, TRIM);
     f.frame(b, 2.91, 0.019, 4.211, 0.596, 0.031, BRASS);
-    f.sign(
-        b,
-        2.91,
-        0.019,
-        4.161,
-        0.551,
-        "О К Т Я Б Р Ь",
-        0xffefb4,
-        0x802132,
-    );
+    for (y, w) in [(2.451, 4.55), (2.485, 4.63), (3.442, 4.78)] {
+        f.slab(b, 0., y, -0.21, w, 0.036, 0.673, BRASS);
+    }
     for y in [2.518, 3.299] {
         for i in -12..=12 {
             f.lit(
@@ -425,13 +420,19 @@ fn kiosk(b: &mut Builder) {
     }
     b.light(-1.6, 2.849, -1.65, 3.147, 0xffc18a, 0.76);
     b.light(-1.6, 2.274, -3.069, 2.388, 0xffdfba, 0.72);
-    b.light(-1.6, 1.858, -4.211, 2.118, 0xff7047, 0.56);
+    b.light(-1.6, 1.858, -4.211, 2.118, 0xff7047, 0.35);
 
     // Green banker’s lamp, ledger with a pencil and numbered stubs.
     b.cyl(-2.96, 1.115, -2.72, 0.132, 0.054, BRASS);
     b.cyl(-2.96, 1.346, -2.72, 0.022, 0.428, BRASS);
-    b.rail(-3.128, 1.565, -2.66, -2.792, 1.565, -2.66, 0.099, 0x348461);
-    b.glow(-2.96, 1.491, -2.66, 0.312, 0.04, 0.174, 0xffebac);
+    b.prop(
+        -2.96,
+        1.49,
+        -2.66,
+        include_bytes!("../assets/models/opal.quads"),
+    );
+    b.rail(-3.146, 1.506, -2.66, -2.774, 1.506, -2.66, 0.017, BRASS);
+    b.glow(-2.96, 1.491, -2.66, 0.292, 0.017, 0.147, 0xffebac);
     b.rail(-2.837, 1.494, -2.7, -2.837, 1.311, -2.7, 0.006, BRASS);
     b.light(-2.918, 1.397, -2.601, 1.489, 0xffd380, 1.168);
     b.box3(-2.33, 1.105, -2.59, 0.515, 0.033, 0.327, 0x3f2621);
@@ -729,42 +730,12 @@ fn waiting_area(b: &mut Builder) {
         b.cyl(x, 0.26, z, 0.269, 0.52, 0xb55835);
         b.cyl(x, 0.517, z, 0.311, 0.115, TRIM);
         b.cyl(x, 0.576, z, 0.271, 0.012, DARK);
-        for j in 0..11 {
-            let a = j as f32 * 2.39;
-            let h = 0.824 + (j * 3 % 7) as f32 * 0.082;
-            let (u, v) = a.sin_cos();
-            let c = [0x4b6d42, 0x647b46, 0x89944f, 0x3e6046][j % 4];
-            b.rail(
-                x,
-                0.556,
-                z,
-                x + 0.229 * u,
-                h,
-                z + 0.229 * v,
-                0.019,
-                0x4c5e35,
-            );
-            b.rail(
-                x + 0.171 * u,
-                h - 0.045,
-                z + 0.171 * v,
-                x + 0.422 * u,
-                h + 0.159,
-                z + 0.422 * v,
-                0.07,
-                c,
-            );
-            b.rail(
-                x + 0.422 * u,
-                h + 0.159,
-                z + 0.422 * v,
-                x + 0.545 * u,
-                h + 0.086,
-                z + 0.545 * v,
-                0.041,
-                c,
-            );
-        }
+        b.prop(
+            x,
+            0.,
+            z,
+            include_bytes!("../assets/models/aspidistra.quads"),
+        );
     }
     let x = -4.018;
     let z = 5.076;
@@ -797,43 +768,12 @@ fn waiting_area(b: &mut Builder) {
 
 // Printed poster panels use overlapping flat shapes to keep their silhouettes
 // legible from across the room at the game's low internal resolution.
-fn poster(b: &mut Builder, f: Face, title: &str, c: u32) {
+fn poster(b: &mut Builder, f: Face, c: u32) {
     f.slab(b, 0., 2.117, 0.05, 1.189, 1.693, 0.063, c);
     f.frame(b, 2.117, 0.106, 1.182, 1.683, 0.074, DARK);
     f.frame(b, 2.117, 0.131, 1.087, 1.583, 0.023, BRASS);
-    b.rail(
-        f.x,
-        2.397,
-        f.z + 0.085,
-        f.x,
-        2.397,
-        f.z + 0.094,
-        0.402,
-        0xf8ce89,
-    );
-    if c == 0x8a2d2e {
-        for s in [-1., 1.] {
-            let x = f.x + s * 0.228;
-            b.rail(x, 2.332, f.z + 0.099, x, 2.332, f.z + 0.121, 0.141, INK);
-            b.rail(
-                x,
-                2.229,
-                f.z + 0.121,
-                x + 0.142 * s,
-                1.778,
-                f.z + 0.121,
-                0.172,
-                INK,
-            );
-            f.slab(b, s * 0.115, 2.309, 0.121, 0.087, 0.037, 0.019, INK);
-        }
-    } else {
-        for i in -4i32..=4 {
-            let h = 0.202 + 0.091 * i.abs() as f32;
-            let x = f.x + i as f32 * 0.114;
-            b.rail(x, 1.797, f.z + 0.125, x, 1.797 + h, f.z + 0.125, 0.048, INK);
-        }
-        f.slab(b, 0., 1.783, 0.144, 1.03, 0.186, 0.032, INK);
-    }
-    f.sign(b, 1.529, 0.169, 1.041, 0.309, title, IVORY, INK);
+    // Hooded picture light above the print.
+    f.slab(b, 0., 3.02, 0.18, 0.73, 0.065, 0.27, BRASS);
+    f.lit(b, 0., 2.978, 0.24, 0.65, 0.024, 0.09, IVORY);
+    b.light(f.x, 2.87, -4.59, 1.45, 0xffda91, 0.87);
 }
