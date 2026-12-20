@@ -489,8 +489,8 @@ fn kiosk(b: &mut Builder) {
 
 fn wardrobe(b: &mut Builder) {
     let frame = Face::front(-5.37, -4.06);
-    frame.slab(b, 0., 2.976, 0., 2.83, 0.65, 0.104, DARK);
-    frame.frame(b, 2.976, 0.072, 2.75, 0.59, 0.026, BRASS);
+    frame.slab(b, 0., 2.87, 0., 1.49, 1.36, 0.104, DARK);
+    frame.frame(b, 2.87, 0.072, 1.42, 1.29, 0.026, BRASS);
     b.block(-5.37, -4.142, 2.864, 1.655);
     b.box3(-5.37, 0.553, -3.69, 2.794, 1.106, 0.577, WALNUT);
     b.box3(-5.37, 1.109, -3.69, 2.894, 0.076, 0.717, TRIM);
@@ -752,9 +752,10 @@ fn waiting_area(b: &mut Builder) {
 // Printed poster panels use overlapping flat shapes to keep their silhouettes
 // legible from across the room at the game's low internal resolution.
 fn poster(b: &mut Builder, f: Face, c: u32) {
-    f.slab(b, 0., 2.117, 0.05, 1.189, 1.693, 0.063, c);
-    f.frame(b, 2.117, 0.106, 1.182, 1.683, 0.074, DARK);
-    f.frame(b, 2.117, 0.131, 1.087, 1.583, 0.023, BRASS);
+    let width = if f.x < 3.75 { 1.24 } else { 0.92 };
+    f.slab(b, 0., 2.117, 0.05, width + 0.119, 1.693, 0.063, c);
+    f.frame(b, 2.117, 0.106, width + 0.105, 1.683, 0.074, DARK);
+    f.frame(b, 2.117, 0.131, width + 0.03, 1.6, 0.023, BRASS);
     // Hooded picture light above the print.
     f.slab(b, 0., 3.02, 0.18, 0.73, 0.065, 0.27, BRASS);
     f.lit(b, 0., 2.978, 0.24, 0.65, 0.024, 0.09, IVORY);

@@ -27,8 +27,10 @@ impl Prints {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 for (id, name) in [(6, "left"), (7, "right"), (8, "wardrobe")] {
-                    if let Some(tex) =
-                        poster(&dir.join(format!("assets/posters/{name}.png")), id == 8)
+                    let root = dir.join("assets/posters");
+                    if let Some(tex) = ["jpg", "jpeg", "png"]
+                        .iter()
+                        .find_map(|ext| poster(&root.join(format!("{name}.{ext}"))))
                     {
                         prints.0[id] = tex;
                     }
@@ -56,22 +58,15 @@ impl Prints {
         });
     }
     pub fn foyer(&self) {
-        for (id, x) in [(6, 1.14), (7, 6.03)] {
-            self.face(
-                id,
-                vec3(x, 2.117, -4.895),
-                Vec3::X * 1.077,
-                Vec3::Y * 1.57,
-                1.12,
-            );
+        for (id, x, y, z, w, h) in [
+            (6, 1.14, 2.117, -4.89, 1.24, 1.57),
+            (7, 6.03, 2.117, -4.89, 0.92, 1.57),
+            (8, -5.37, 2.87, -3.965, 1.38, 1.25),
+        ] {
+            let img = &self.0[id].0;
+            let size = fit(img.width, img.height, w, h);
+            self.face(id, vec3(x, y, z), Vec3::X * size.x, Vec3::Y * size.y, 1.05);
         }
-        self.face(
-            8,
-            vec3(-5.37, 2.976, -3.995),
-            Vec3::X * 2.72,
-            Vec3::Y * 0.56,
-            1.38,
-        );
         for (x, z, w, d) in [(-1.6, 0.87, 2.82, 6.29), (3.75, -2.25, 2.35, 5.47)] {
             self.face(9, vec3(x, 0.014, z), Vec3::X * w, -Vec3::Z * d, 0.85);
         }
@@ -139,8 +134,12 @@ impl Prints {
     }
 }
 
-// Letterbox local artwork so portrait prints and panoramic frames never distort faces.
-fn poster(path: &std::path::Path, wide: bool) -> Option<Texture2D> {
+// Fit the mesh to the print. No resizing or cropping of the source bitmap.
+fn fit(w: u16, h: u16, max_w: f32, max_h: f32) -> Vec2 {
+    let size = vec2(w as f32, h as f32);
+    size * (max_w / size.x).min(max_h / size.y)
+}
+fn poster(path: &std::path::Path) -> Option<Texture2D> {
     if path.metadata().ok()?.len() > 12_000_000 {
         return None;
     }
@@ -148,18 +147,18 @@ fn poster(path: &std::path::Path, wide: bool) -> Option<Texture2D> {
     if w.max(h) > 4096 || w.min(h) == 0 {
         return None;
     }
-    let (w, h) = if wide { (1458, 300) } else { (536, 780) };
-    let src = image::open(path).ok()?.thumbnail(w, h).to_rgba8();
-    let mut dest = image::RgbaImage::from_pixel(w, h, image::Rgba([36, 24, 23, 255]));
-    image::imageops::overlay(
-        &mut dest,
-        &src,
-        ((w - src.width()) / 2).into(),
-        ((h - src.height()) / 2).into(),
-    );
-    Some(Texture2D::from_image(&Image {
-        width: w as u16,
-        height: h as u16,
-        bytes: dest.into_raw(),
-    }))
+    let src = Image::from_file_with_format(&std::fs::read(path).ok()?, None).ok()?;
+    Some(Texture2D::from_image(&src))
+}
+#[test]
+fn prints_preserve_their_full_aspect_ratio() {
+    for (w, h, x, y) in [
+        (874, 1100, 1.24, 1.57),
+        (745, 1280, 0.92, 1.57),
+        (850, 769, 1.38, 1.25),
+    ] {
+        let size = fit(w, h, x, y);
+        assert!(size.x <= x + 1e-6 && size.y <= y + 1e-6);
+        assert!((size.x / size.y - w as f32 / h as f32).abs() < 1e-6);
+    }
 }

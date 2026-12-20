@@ -13,3 +13,5 @@ three.json
 .vscode/
 dist/
 /assets/posters/*.png
+/assets/posters/*.jpg
+/assets/posters/*.jpeg
