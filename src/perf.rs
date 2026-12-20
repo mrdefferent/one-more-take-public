@@ -1,6 +1,6 @@
 //! Frame-time monitor. F3 toggles an on-screen readout; setting SEANS_PERF=1 also appends
 //! every slow frame (> 33 ms) to perf.log, with a label for what was on screen.
-use macroquad::prelude::*;
+use crate::bridge::*;
 use std::{collections::VecDeque, io::Write};
 pub struct Perf {
     recent: VecDeque<f32>,

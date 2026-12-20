@@ -1,8 +1,8 @@
 //! Blender glTF 2.0 character. Skin into persistent vertex buffers on the CPU:
 //! this keeps the same scene lighting and GL ES 2 pipeline as the static props.
+use crate::bridge::*;
 use base64::Engine;
 use gltf::animation::{util::ReadOutputs, Interpolation};
-use macroquad::prelude::*;
 use std::{fs, path::Path};
 
 fn data(root: &Path, uri: &str) -> Option<Vec<u8>> {
@@ -289,7 +289,7 @@ impl Actor {
                     .read_indices()
                     .map(|i| i.into_u32().collect::<Vec<_>>())
                     .unwrap_or_else(|| (0..points.len() as u32).collect());
-                // Keep whole triangles, with local indices under both macroquad draw limits.
+                // Keep whole triangles, with local indices within the batch size limit.
                 for chunk in ids.chunks(9600) {
                     let mut mesh = Mesh {
                         vertices: vec![],

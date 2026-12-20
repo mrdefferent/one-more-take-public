@@ -1,8 +1,8 @@
 //! The usher follows a patrol or an investigation. Only a visible target or an
 //! audible noise can update his memory. Lost targets leave a short trail.
+use crate::bridge::{vec2, Vec2};
 use crate::scene::Block;
 use bevy_ecs::prelude::*;
-use macroquad::prelude::{vec2, Vec2};
 use std::collections::VecDeque;
 
 #[derive(Resource, Default)]

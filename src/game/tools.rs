@@ -320,7 +320,7 @@ impl Game {
         );
         let id = self.run.order[self.run.selected];
         if !name.is_empty() {
-            if is_key_pressed(KeyCode::E) && self.run.kit.equip(id) {
+            if is_key_pressed(KeyCode::KeyE) && self.run.kit.equip(id) {
                 self.tools.bag = false;
                 self.audio.fx("cut");
                 return;

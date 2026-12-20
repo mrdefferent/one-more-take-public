@@ -1,4 +1,5 @@
 //! First person navigation, scheduling, input and checkpoints.
+use crate::bridge::*;
 use crate::{
     audio::Audio,
     hunt::{self, Sense, Threat},
@@ -9,7 +10,6 @@ use crate::{
     view::{self, Frame},
 };
 use bevy_ecs::prelude::{Schedule, World};
-use macroquad::prelude::*;
 mod encounters;
 mod flight;
 pub use flight::Shot;
@@ -27,7 +27,7 @@ pub struct Game {
     pub audio: Audio,
     /// Camera placement (eye, outward yaw) inside the locker while hiding.
     pub nook: Option<(Vec3, f32)>,
-    /// Film look in use right now: 0 off, 1 on, 2 split-screen comparison (F4 cycles).
+    /// Ambient light preset, toggled with F4.
     pub look: u8,
     /// The usher's grab, played out before the death screen.
     pub catch: Option<Grab>,
@@ -60,7 +60,7 @@ pub struct Game {
     pub hint: f32,
 }
 impl Game {
-    pub async fn new(blocks: &[Block]) -> Self {
+    pub fn new(blocks: &[Block]) -> Self {
         let mut world = World::new();
         hunt::install(&mut world, blocks);
         let mut schedule = Schedule::default();
@@ -75,7 +75,7 @@ impl Game {
             world,
             schedule,
             puzzle: Puzzle::default(),
-            audio: Audio::new().await,
+            audio: Audio::new(),
             nook: None,
             look: film,
             events: Default::default(),
@@ -120,6 +120,9 @@ impl Game {
         } else {
             0.
         };
+        if self.run.stage >= Stage::Stub && !self.run.unlocked && self.run.z < -7. {
+            self.open = 0.;
+        }
         self.door = self.open > 0.;
         self.height = 1.62;
         self.tools = Default::default();
@@ -221,6 +224,10 @@ impl Game {
                 self.target = None;
             }
             Stage::Stub => {
+                if self.run.z < -7. && self.open > 0. {
+                    self.door = false;
+                    self.run.unlocked = false;
+                }
                 self.audio.fx("cut");
                 self.scare = 2.7;
                 self.cue = Some((1.58, "punch"));
@@ -397,7 +404,7 @@ impl Game {
         if !play {
             return;
         }
-        if is_key_pressed(KeyCode::J) {
+        if is_key_pressed(KeyCode::KeyJ) {
             self.just_opened = true;
             self.show_hint = false;
             self.page = Page::Journal;
@@ -453,7 +460,7 @@ impl Game {
                 self.run.selected = (self.run.selected + if wheel > 0. { 7 } else { 1 }) % 8;
                 self.bag = 2.8
             }
-            if is_key_pressed(KeyCode::F) && self.nook.is_none() {
+            if is_key_pressed(KeyCode::KeyF) && self.nook.is_none() {
                 self.run.lamp = !self.run.lamp;
                 self.audio.fx("light")
             }
@@ -470,8 +477,8 @@ impl Game {
             self.run.pitch = (self.run.pitch + m.y).clamp(-1.43, 1.43);
             self.limit_head();
         }
-        let crouch = is_key_down(KeyCode::LeftControl) || self.nook.is_some();
-        let sprint = !crouch && is_key_down(KeyCode::LeftShift);
+        let crouch = is_key_down(KeyCode::ControlLeft) || self.nook.is_some();
+        let sprint = !crouch && is_key_down(KeyCode::ShiftLeft);
         let speed = if crouch {
             0.98
         } else if sprint {
@@ -483,15 +490,15 @@ impl Game {
             self.height = (self.height
                 + dt * 3.
                     * (is_key_down(KeyCode::Space) as u8 as f32
-                        - is_key_down(KeyCode::LeftControl) as u8 as f32))
+                        - is_key_down(KeyCode::ControlLeft) as u8 as f32))
                 .clamp(0.2, 8.);
         } else {
             self.height += (if crouch { 1.04 } else { 1.62 } - self.height) * (dt * 10.).min(1.);
         }
         let f = vec2(self.run.yaw.sin(), -self.run.yaw.cos());
         let held = |k| is_key_down(k) as u8 as f32;
-        let dir = (f * (held(KeyCode::W) - held(KeyCode::S))
-            + f.perp() * (held(KeyCode::D) - held(KeyCode::A)))
+        let dir = (f * (held(KeyCode::KeyW) - held(KeyCode::KeyS))
+            + f.perp() * (held(KeyCode::KeyD) - held(KeyCode::KeyA)))
         .normalize_or_zero();
         let old = self.run.pos();
         if self.nook.is_none() {
@@ -526,6 +533,17 @@ impl Game {
         }
         if self.door {
             self.open = (self.open + dt * 1.20).min(1.)
+        } else if self.open > 0. {
+            let next = (self.open - dt * 1.8).max(0.);
+            if view::on_door(self.run.pos(), next) {
+                self.door = true;
+                self.run.unlocked = true;
+            } else {
+                self.open = next;
+                if next == 0. {
+                    self.audio.fx("door");
+                }
+            }
         }
         let view = view::direction(self.run.yaw, self.run.pitch);
         let eye = self.eye();
@@ -546,7 +564,7 @@ impl Game {
             aim(eye, view, blocks, self.door)
         };
         let mut lure = None;
-        if is_key_pressed(KeyCode::E) {
+        if is_key_pressed(KeyCode::KeyE) {
             if self.nook.is_some() {
                 self.leave_hide();
             } else if let Some(Point(id, pos, _)) = self.target {

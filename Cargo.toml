@@ -1,14 +1,15 @@
 [package]
 name = "one-more-take"
-version = "0.5.1"
+version = "0.6.0-alpha.1"
 description = "Сеанс окончен — глава I «Лишний билет». Психологический хоррор для ПК."
 edition = "2021"
 publish = false
 
 [dependencies]
+fastrand = "2"
 audrey = { version = "0.3", default-features = false, features = ["wav", "ogg_vorbis"] }
 bevy_ecs = { version = "=0.16.1", default-features = false, features = ["std"] }
-macroquad = { version = "=0.4.14", features = ["audio"] }
+bevy = {version="=0.16.1", default-features=false, features=["std","bevy_winit","bevy_pbr","bevy_text","bevy_ui","png","multi_threaded","bevy_audio","wav","vorbis","tonemapping_luts","bevy_log"]}
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 fontdue = "0.9"

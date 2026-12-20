@@ -10,21 +10,17 @@ impl Game {
     pub fn cycle_quality(&mut self) {
         self.prefs.quality = (self.prefs.quality + 1) % 3;
     }
-    /// F4: film look on -> off -> side-by-side comparison -> on.
     pub fn cycle_look(&mut self) {
-        self.look = match self.look {
-            1 => 0,
-            0 => 2,
-            _ => 1,
-        };
+        self.prefs.film = !self.prefs.film;
+        self.look = self.prefs.film as u8;
         self.toast = (
-            match self.look {
-                0 => "Цветокоррекция: выкл",
-                2 => "Сравнение: слева без фильтра, справа с ним",
-                _ => "Цветокоррекция: вкл",
+            if self.prefs.film {
+                "Тёплый свет"
+            } else {
+                "Нейтральный свет"
             },
-            2.2,
-        )
+            2.,
+        );
     }
     pub fn close_settings(&mut self, main: bool) {
         if !write("preferences.json", &self.prefs) {

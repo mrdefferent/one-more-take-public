@@ -68,7 +68,6 @@ impl Game {
                     DrawTextureParams {
                         dest_size: Some(vec2(w, w * 1.945)),
                         rotation: -0.19,
-                        ..Default::default()
                     },
                 );
             }

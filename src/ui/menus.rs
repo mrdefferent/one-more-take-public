@@ -18,7 +18,7 @@ impl Game {
             return;
         }
         let click = is_mouse_button_pressed(MouseButton::Left);
-        let next = !self.just_opened && (is_key_pressed(KeyCode::E) || click);
+        let next = !self.just_opened && (is_key_pressed(KeyCode::KeyE) || click);
         match self.page.clone() {
             Title => self.title_page(u),
             Play => self.hud(u),
@@ -105,7 +105,7 @@ impl Game {
             Journal => {
                 u.shade(0.58);
                 self.journal(u);
-                if (!self.just_opened && is_key_pressed(KeyCode::J))
+                if (!self.just_opened && is_key_pressed(KeyCode::KeyJ))
                     || u.btn(494., 592., 292., 47., "Закрыть")
                 {
                     self.page = Play
@@ -118,7 +118,7 @@ impl Game {
                 u.wrap(333., 292., 616., text, 20., CREAM);
                 if u.btn(521., 459., 238., 48., "Убрать")
                     || (!self.just_opened
-                        && (is_key_pressed(KeyCode::E)
+                        && (is_key_pressed(KeyCode::KeyE)
                             || is_mouse_button_pressed(MouseButton::Right)))
                 {
                     self.page = Play
@@ -129,7 +129,7 @@ impl Game {
                 u.image();
                 if u.btn(480., 614., 320., 53., "Положить в карман")
                     || (!self.just_opened
-                        && (is_key_pressed(KeyCode::E)
+                        && (is_key_pressed(KeyCode::KeyE)
                             || is_mouse_button_pressed(MouseButton::Right)))
                 {
                     self.page = Play

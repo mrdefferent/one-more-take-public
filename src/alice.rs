@@ -1,6 +1,6 @@
 //! Alice's four rigid parts use metres. The head pivots between the eyes.
 //! The loose ponytail is in head-local coordinates and pivots at the hair tie.
-use macroquad::prelude::*;
+use crate::bridge::*;
 
 pub struct Alice {
     parts: Vec<Part>,
@@ -15,9 +15,7 @@ struct Part {
 }
 
 fn texture(bytes: &[u8]) -> Texture2D {
-    let tex = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
-    tex.set_filter(FilterMode::Nearest);
-    tex
+    Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))
 }
 
 // The embedded, little-endian stream contains repeated batches:

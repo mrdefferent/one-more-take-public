@@ -1,4 +1,4 @@
-use macroquad::prelude::*;
+use crate::bridge::*;
 pub const CREAM: u32 = 0xffebcd;
 pub const GOLD: u32 = 0xeebb82;
 pub const FADE: u32 = 0xb19b8d;
@@ -29,7 +29,6 @@ pub struct Ui {
     font: Font,
     body: Font,
     pub photo: Texture2D,
-    warmed: std::cell::Cell<u32>,
 }
 impl Ui {
     pub fn new() -> Self {
@@ -39,7 +38,7 @@ impl Ui {
             include_bytes!("../../assets/after-hours.png"),
             Some(ImageFormat::Png),
         );
-        photo.set_filter(FilterMode::Linear);
+
         Self {
             negative: Texture2D::from_file_with_format(
                 include_bytes!("../../assets/prints/visitor1.png"),
@@ -51,24 +50,7 @@ impl Ui {
             font,
             body,
             photo,
-            warmed: std::cell::Cell::new(0),
         }
-    }
-    pub fn warm(&self) {
-        let dpi = macroquad::miniquad::window::dpi_scale();
-        if self.warmed.replace(dpi.to_bits()) == dpi.to_bits() {
-            return;
-        }
-        let glyphs: Vec<_> = (' '..='~')
-            .chain('А'..='я')
-            .chain("ёЁ—–−«»…•№°×→".chars())
-            .collect();
-        for size in [24., 34., 60.] {
-            self.font
-                .populate_font_cache(&glyphs, (size * dpi).ceil() as u16);
-        }
-        self.body
-            .populate_font_cache(&glyphs, (24. * dpi).ceil() as u16);
     }
     pub fn resize(&mut self) {
         self.scale = (screen_width() / 1280.)
@@ -115,7 +97,6 @@ impl Ui {
                 font_size: raster(size),
                 font_scale: size * self.scale / f32::from(raster(size)),
                 color: tint(c, 1.),
-                ..Default::default()
             },
         );
     }
@@ -201,7 +182,7 @@ impl Ui {
             WHITE,
             DrawTextureParams {
                 dest_size: Some(v * self.scale),
-                ..Default::default()
+                rotation: 0.,
             },
         )
     }

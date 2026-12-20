@@ -1,5 +1,5 @@
 //! A single textured face for printed details. Depth testing is shared with the room.
-use macroquad::prelude::*;
+use crate::bridge::*;
 pub struct Prints([Texture2D; 6]);
 impl Prints {
     pub fn new() -> Self {
@@ -17,11 +17,7 @@ impl Prints {
                 image!("staff0"),
                 image!("staff1"),
             ]
-            .map(|bytes| {
-                let t = Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png));
-                t.set_filter(FilterMode::Linear);
-                t
-            }),
+            .map(|bytes| Texture2D::from_file_with_format(bytes, Some(ImageFormat::Png))),
         )
     }
     fn face(&self, id: usize, at: Vec3, right: Vec3, up: Vec3, l: f32) {

@@ -1,8 +1,7 @@
 //! Only the projected image has a second spectator. Watch time advances
 //! during live play, never while reading, in the foyer, or in the pause menu.
+use crate::bridge::*;
 use crate::{scene::Builder, story::Run};
-use macroquad::miniquad::{Comparison, PipelineParams, UniformDesc, UniformType};
-use macroquad::prelude::*;
 
 pub const SCREEN: Vec3 = vec3(3.75, 3.17, -25.48);
 const RISE: f32 = 2.0;
@@ -44,6 +43,9 @@ impl Exposure {
         }
         None
     }
+    pub fn future_open(self) -> f32 {
+        1. - smooth((self.watched - 1.24) / 0.76)
+    }
     pub fn fade(self) -> f32 {
         smooth(self.age * 1.2) * (1. - smooth((self.watched - END + 0.26) * 4.))
     }
@@ -55,95 +57,69 @@ fn smooth(t: f32) -> f32 {
 }
 
 pub struct Reel {
-    target: RenderTarget,
     screen: Mesh,
-    stock: Material,
 }
 impl Reel {
     pub fn new() -> Self {
-        let target = render_target_ex(
-            472,
-            200,
-            RenderTargetParams {
-                depth: true,
-                sample_count: 1,
-            },
-        );
-        target.texture.set_filter(FilterMode::Nearest);
         let screen = Mesh {
             vertices: [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
                 .map(|(u, v)| {
                     Vertex::new2(
                         SCREEN + vec3((u - 0.5) * 11.76, (v - 0.5) * 4.98, 0.),
-                        vec2(u, v),
+                        vec2(u, 1. - v),
                         WHITE,
                     )
                 })
                 .into(),
             indices: vec![0, 1, 2, 0, 2, 3],
-            texture: Some(target.texture.clone()),
+            texture: Some(Texture2D::projection()),
         };
-        let stock=load_material(ShaderSource::Glsl{
-            vertex:r#"#version 100
-            attribute vec3 position;
-            attribute vec2 texcoord;
-            uniform mat4 Model, Projection;
-            varying mediump vec2 uv;
-            void main() { uv=texcoord; gl_Position=Projection*Model*vec4(position,1.0); }"#,
-            fragment:r#"#version 100
-            precision highp float;
-            varying vec2 uv;
-            uniform vec4 Reel;
-            uniform sampler2D Texture;
-            float noise(vec2 p) {return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
-            void main(){
-                float frame=floor(Reel.x*16.);
-                vec2 p=uv;
-                p.y+=.004*(noise(vec2(4.,frame))-.5)*Reel.z;
-                vec3 rgb=texture2D(Texture,p).rgb;
-                float light=dot(rgb,vec3(.38,.46,.16));
-                float halo=clamp(1.09-1.46*dot(uv-.5,uv-.5),.0,1.);
-                float grit=noise(floor(p*vec2(472.,200.))+frame);
-                float scratch=step(.994,noise(vec2(floor(p.x*472.),floor(frame*.14))));
-                float grey=smoothstep(.02,.42,light)*.62+.045+.21*light;
-                grey+=.115*(grit-.5)+.135*scratch;
-                grey*=halo*(1.-.045*noise(vec2(frame,3.)));
-                gl_FragColor=vec4(mix(vec3(.022,.028,.032),clamp(grey,.018,1.)*vec3(.85,.93,.93),Reel.y),1.);
-            }"#},
-            MaterialParams{pipeline_params:PipelineParams{depth_write:true,depth_test:Comparison::LessOrEqual,..Default::default()},
-            uniforms:vec![UniformDesc::new("Reel",UniformType::Float4)],..Default::default()}).unwrap();
-        Self {
-            screen,
-            target,
-            stock,
-        }
+        Self { screen }
     }
     /// The reverse angle shows the stage-facing side of the last row.
     /// A slight pan keeps both the visitor and seat eight in frame.
     pub fn expose(&self, r: &Run, eye: Vec3, film: Exposure, hall: &[Mesh]) {
         let z = eye.z.min(-9.8) - 6.35;
         let x = (eye.x * 0.53 + 5.36 * 0.47).clamp(0.2, 8.2);
-        let camera = Camera3D {
-            position: vec3(x, 2.82, z.max(-25.)),
-            target: vec3(x, 1.23, eye.z.min(-9.8)),
-            aspect: Some(2.36),
-            // Widen the lens when the player crosses to a side aisle.
-            fovy: 0.54 + ((eye.x - 3.75).abs() - 4.).max(0.) * 0.043,
-            z_near: 0.05,
-            z_far: 40.,
-            render_target: Some(self.target.clone()),
-            ..Default::default()
+        // The first shot is ahead of reality. The same doors move after the cut.
+        let camera = if !film.cut {
+            Lens {
+                position: vec3(3.75, 2.2, -13.),
+                target: vec3(3.75, 1.42, -5.),
+                fovy: 0.54,
+            }
+        } else {
+            Lens {
+                position: vec3(x, 2.82, z.max(-25.)),
+                target: vec3(x, 1.23, eye.z.min(-9.8)),
+
+                // Widen the lens when the player crosses to a side aisle.
+                fovy: 0.54 + ((eye.x - 3.75).abs() - 4.).max(0.) * 0.043,
+            }
         };
-        set_camera(&camera);
-        clear_background(Color::from_hex(0x969083));
-        // The stock sees unlit geometry; no screen mesh in its own source.
+        perspective(camera, true);
         for m in hall {
-            draw_mesh(m)
+            static_mesh(m, Mat4::IDENTITY)
         }
         let mut b = Builder::default();
         let crouch = ((1.62 - eye.y) / 0.58).clamp(0., 1.);
-        let base = vec3(eye.x, 0., eye.z);
-        player(&mut b, base, r.yaw, crouch, film.stride, r.lamp);
+        let base = if film.cut {
+            vec3(eye.x, 0., eye.z)
+        } else {
+            vec3(3.75, 0., -8.7 + 1.7 * smooth(film.watched / RISE))
+        };
+        player(
+            &mut b,
+            base,
+            if film.cut {
+                r.yaw
+            } else {
+                std::f32::consts::PI
+            },
+            crouch,
+            film.stride,
+            r.lamp,
+        );
         if film.cut {
             // Only on the negative, in the gap over his shoulder.
             let shift = (eye.x - 3.75).signum();
@@ -156,7 +132,7 @@ impl Reel {
         } else {
             viewer(
                 &mut b,
-                vec3(5.36, 0., -10.78),
+                vec3(4.28, 0., -6.05),
                 smooth((film.watched - RISE - 0.22) / 1.65),
                 0.,
             );
@@ -165,19 +141,13 @@ impl Reel {
             draw_mesh(&m)
         }
     }
-    pub fn project(&self, film: Exposure, reduced: bool) {
-        self.stock.set_uniform(
-            "Reel",
-            vec4(
-                if reduced { 0. } else { film.age },
-                film.fade(),
-                if reduced { 0. } else { 1. },
-                0.,
-            ),
-        );
-        gl_use_material(&self.stock);
-        draw_mesh(&self.screen);
-        gl_use_default_material();
+    pub fn project(&self, film: Exposure, _reduced: bool) {
+        let mut screen = self.screen.clone();
+        let amount = (film.fade() * 255.) as u8;
+        for v in &mut screen.vertices {
+            v.color = [amount, amount, amount, 255];
+        }
+        draw_mesh(&screen);
     }
 }
 
@@ -271,6 +241,19 @@ fn viewer(b: &mut Builder, p: Vec3, standing: f32, bend: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exit_closes_in_the_recording_before_the_cut() {
+        let mut shot = Exposure::default();
+        assert_eq!(shot.future_open(), 1.);
+        let mut last = 1.;
+        while shot.watched < RISE + 0.1 {
+            shot.tick(Vec3::ZERO, SCREEN.normalize(), 0.04);
+            assert!(shot.future_open() <= last);
+            last = shot.future_open();
+        }
+        assert_eq!(last, 0.);
+        assert!(!shot.cut);
+    }
     #[test]
     fn film_waits_for_gaze_and_splices_once() {
         let mut film = Exposure::default();

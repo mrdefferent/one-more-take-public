@@ -80,17 +80,17 @@ impl Game {
                     .local("metal", 0.35 / (1. + can.pos.xz().distance(player) * 0.23));
             }
         }
-        if is_key_pressed(KeyCode::Key1) {
+        if is_key_pressed(KeyCode::Digit1) {
             r.kit.heavy = false;
         }
-        if is_key_pressed(KeyCode::Key2) {
+        if is_key_pressed(KeyCode::Digit2) {
             r.kit.heavy = true;
         }
         if self.tools.rapid {
             r.kit.rockets = 2;
             r.kit.loaded = true;
         }
-        if r.charge <= 0. && is_key_pressed(KeyCode::R) && r.kit.reload() {
+        if r.charge <= 0. && is_key_pressed(KeyCode::KeyR) && r.kit.reload() {
             r.charge = 1.5;
             self.audio.fx("cut");
         }
@@ -179,7 +179,7 @@ impl Game {
             && (at_print(-4.7) || at_print(-15.47))
         {
             r.startled = true;
-            if macroquad::rand::gen_range(0, 3) != 0 {
+            if fastrand::u8(0..3) != 0 {
                 e.jolt = 0.48;
                 e.cooldown = 8.;
                 self.audio.fx("punch");

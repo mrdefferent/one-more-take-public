@@ -1,9 +1,6 @@
 //! Per-material tiles. A separate texture per batch lets hardware repeat and
 //! filter across the seam, without neighbouring atlas cells leaking into mips.
-use macroquad::{
-    miniquad::{MipmapFilterMode, TextureWrap},
-    prelude::*,
-};
+use crate::bridge::*;
 use std::{f32::consts::TAU, io::Write, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, PartialOrd, Ord)]
@@ -203,44 +200,10 @@ impl Tiles {
                 );
             }
         }
-        let tiles = Self(
-            images
-                .iter()
-                .map(|img| {
-                    let tex = Texture2D::from_image(img);
-                    let id = tex.raw_miniquad_id();
-                    // SAFETY: on the render thread before drawing, no other GL borrows.
-                    unsafe {
-                        let ctx = get_internal_gl().quad_context;
-                        ctx.texture_set_wrap(id, TextureWrap::Repeat, TextureWrap::Repeat);
-                        ctx.texture_generate_mipmaps(id);
-                    }
-                    tex
-                })
-                .collect(),
-        );
-        tiles.filter(true);
-        tiles
+        Self(images.iter().map(Texture2D::from_image).collect())
     }
     pub fn get(&self, m: Material) -> Texture2D {
         self.0[m as usize].clone()
-    }
-    pub fn filter(&self, smooth: bool) {
-        for tex in &self.0 {
-            let id = tex.raw_miniquad_id();
-            // SAFETY: render thread, before submitting meshes for this frame.
-            unsafe {
-                get_internal_gl().quad_context.texture_set_filter(
-                    id,
-                    FilterMode::Linear,
-                    if smooth {
-                        MipmapFilterMode::Linear
-                    } else {
-                        MipmapFilterMode::Nearest
-                    },
-                );
-            }
-        }
     }
 }
 #[test]

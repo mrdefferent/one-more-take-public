@@ -1,11 +1,11 @@
 //! Original score and foley. Generate once at startup, then use the native
 //! mixer for playback. Optional WAV/Vorbis overrides are decoded before gameplay.
-use macroquad::audio::{
+use crate::bridge::{
     load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
 };
 use std::f32::consts::TAU;
 
-// quad-snd mixes interleaved stereo at this rate on Windows and Linux.
+// PCM sources are interleaved stereo before Bevy audio resampling.
 const RATE: u32 = 44_100;
 const SR: f32 = RATE as f32;
 
@@ -129,10 +129,8 @@ impl Clip {
         bytes
     }
 
-    async fn load(self) -> Sound {
-        load_sound_from_bytes(&self.wav())
-            .await
-            .expect("generated PCM audio")
+    fn load(self) -> Sound {
+        load_sound_from_bytes(&self.wav()).expect("generated PCM audio")
     }
 }
 
@@ -275,16 +273,13 @@ pub struct Audio {
 }
 
 impl Audio {
-    pub async fn new() -> Self {
+    pub fn new() -> Self {
         let beds = [
-            piano().load().await,
-            recorded("rain").unwrap_or_else(rain).load().await,
-            recorded("projector_loop")
-                .unwrap_or_else(projector)
-                .load()
-                .await,
-            pressure().load().await,
-            recorded("chase").unwrap_or_else(chase).load().await,
+            piano().load(),
+            recorded("rain").unwrap_or_else(rain).load(),
+            recorded("projector_loop").unwrap_or_else(projector).load(),
+            pressure().load(),
+            recorded("chase").unwrap_or_else(chase).load(),
         ];
         let mut effects = Vec::with_capacity(EFFECTS.len());
         for &(key, len) in EFFECTS {
@@ -293,10 +288,10 @@ impl Audio {
             if STEPS.contains(&key) {
                 for (n, rate) in [(2, 0.953), (3, 1.047)] {
                     let source = recorded(&format!("{key}_{n}"));
-                    variants.push(source.as_ref().unwrap_or(&clip).pitched(rate).load().await);
+                    variants.push(source.as_ref().unwrap_or(&clip).pitched(rate).load());
                 }
             }
-            variants.insert(0, clip.load().await);
+            variants.insert(0, clip.load());
             effects.push(variants);
         }
         let mut voices = Vec::with_capacity(54);
@@ -304,7 +299,7 @@ impl Audio {
             for emotion in 0..3 {
                 for vowel in 0..3 {
                     for variant in 0..2 {
-                        voices.push(syllable(actor, emotion, vowel, variant).load().await);
+                        voices.push(syllable(actor, emotion, vowel, variant).load());
                     }
                 }
             }

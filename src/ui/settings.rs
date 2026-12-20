@@ -26,7 +26,7 @@ impl Game {
             set_fullscreen(self.prefs.fullscreen)
         }
         toggle(u, 464., "Меньше вспышек и качания", &mut self.prefs.reduced);
-        if toggle(u, 510., "Цветокоррекция", &mut self.prefs.film) {
+        if toggle(u, 510., "Тёплый свет", &mut self.prefs.film) {
             self.look = self.prefs.film as u8
         }
         if u.btn(

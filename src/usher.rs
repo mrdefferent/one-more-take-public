@@ -1,5 +1,5 @@
 //! The usher. The exposed negative running through the mask is also the line of his jaw.
-use macroquad::prelude::*;
+use crate::bridge::*;
 use std::f32::consts::TAU;
 
 const CLOTH: u32 = 0x43272c;

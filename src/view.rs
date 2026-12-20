@@ -1,13 +1,13 @@
+use crate::bridge::*;
 use crate::{
     alice::Alice,
     backrooms, foyer, hall,
     hunt::Threat,
     negative::{Exposure, Reel},
-    scene::{self, Block, Builder},
+    scene::{Block, Builder},
     story::{Run, Stage},
     usher,
 };
-use macroquad::prelude::*;
 use std::f32::consts::FRAC_PI_2;
 pub fn direction(yaw: f32, pitch: f32) -> Vec3 {
     vec3(
@@ -75,18 +75,9 @@ pub struct View {
     seat: Vec<Mesh>,
     alice: Alice,
     actor: (Option<crate::actor::Actor>, &'static str),
-    mat: Material,
     prints: crate::prints::Prints,
     surfaces: crate::surfaces::Tiles,
-    film: Material,
-    blur: Material,
-    glow: RenderTarget,
-    last_view: Option<(Vec3, Vec3, bool, bool)>,
-    grade: f32,
-    smooth: bool,
-    quality: u8,
     pub blocks: Vec<Block>,
-    target: RenderTarget,
 }
 pub struct Frame {
     pub cans: Option<[(Vec3, f32); 4]>,
@@ -98,9 +89,9 @@ pub struct Frame {
     pub talking: bool,
     pub zoom: bool,
     pub peek: bool,
-    /// 0 = plain image, 1 = film look, 2 = split screen for comparing the two.
+    /// 0 = neutral, 1 = warm ambient light.
     pub film: u8,
-    /// 0 low, 1 medium, 2 high: render resolution, glow and dust.
+    /// 0 low, 1 shadows, 2 shadows and MSAA.
     pub quality: u8,
     pub double: bool,
     pub visitors: [Option<Vec2>; 2],
@@ -115,19 +106,23 @@ pub struct Frame {
     pub brightness: f32,
     pub reduced: bool,
 }
-fn parts(meshes: &[Mesh]) {
-    for m in meshes {
-        draw_mesh(m)
+fn parts(ms: &[Mesh]) {
+    transformed(ms, Mat4::IDENTITY)
+}
+fn transformed(ms: &[Mesh], matrix: Mat4) {
+    for m in ms {
+        static_mesh(m, matrix)
     }
 }
-fn transformed(meshes: &[Mesh], transform: Mat4) {
-    // Macroquad copies the model matrix into the draw call before returning.
-    unsafe {
-        get_internal_gl().quad_gl.push_model_matrix(transform);
-    }
-    parts(meshes);
-    unsafe {
-        get_internal_gl().quad_gl.pop_model_matrix();
+fn doors(door: &[Mesh], open: f32) {
+    for side in [-1., 1.] {
+        let (a, b) = hinge(side, open);
+        let center = (a + b) * 0.5;
+        let yaw = -side * FRAC_PI_2 * open + if side < 0. { std::f32::consts::PI } else { 0. };
+        transformed(
+            door,
+            Mat4::from_translation(vec3(center.x, 0., center.y)) * Mat4::from_rotation_y(yaw),
+        );
     }
 }
 impl View {
@@ -154,9 +149,6 @@ impl View {
             hall::ticket(&mut b, stub);
             b.bake(0.61, Some(&surfaces))
         };
-        let target = Self::make_target(1);
-        let mat = scene::material();
-
         Self {
             foyer,
             hall,
@@ -170,34 +162,11 @@ impl View {
             door: door_leaf(),
             alice: Alice::new(),
             actor: crate::actor::Actor::alice(),
-            mat,
+
             prints: crate::prints::Prints::new(),
             surfaces,
-            film: scene::film(),
-            blur: scene::bloom(),
-            glow: render_target(480, 270),
-            last_view: None,
-            grade: 0.5,
-            smooth: false,
-            quality: 1,
             blocks,
-            target,
         }
-    }
-    /// Internal render size for each quality level.
-    pub const SIZES: [(u32, u32); 3] = [(640, 360), (960, 540), (1280, 720)];
-    fn make_target(quality: u8) -> RenderTarget {
-        let (w, h) = Self::SIZES[quality.min(2) as usize];
-        let target = render_target_ex(
-            w,
-            h,
-            RenderTargetParams {
-                depth: true,
-                sample_count: 1,
-            },
-        );
-        target.texture.set_filter(FilterMode::Nearest);
-        target
     }
     pub fn actor_status(&self) -> &'static str {
         self.actor.1
@@ -217,39 +186,10 @@ impl View {
         } else {
             (f.eye, f.dir)
         };
-        let aspect = screen_width() / screen_height();
-        let (_, h) = Self::SIZES[f.quality as usize];
-        let w = (h as f32 * aspect).round().clamp(320., 2560.) as u32;
-        if self.quality != f.quality || self.target.texture.width() as u32 != w {
-            self.surfaces.filter(f.quality > 0);
-            self.quality = f.quality;
-            self.target = render_target_ex(
-                w,
-                h,
-                RenderTargetParams {
-                    depth: true,
-                    sample_count: 1,
-                },
-            );
-            self.target.texture.set_filter(FilterMode::Nearest);
-            self.glow = render_target(w / 2, h / 2);
-            self.smooth = false;
-            self.last_view = None;
-        }
-        let key = (eye, dir, r.lamp, f.reduced);
-        if f.puzzle && self.last_view == Some(key) {
-            self.present(r, f);
-            return;
-        }
-        self.last_view = (!f.title).then_some(key);
-        let detail = f.quality > 0 && (eye.x > 20. || eye.z < -5.);
-        let cam = Camera3D {
+        let detail = f.quality > 0;
+        let cam = Lens {
             position: eye,
             target: eye + dir,
-            up: Vec3::Y,
-            aspect: Some(aspect),
-            z_near: 0.035,
-            z_far: 70.,
             fovy: if f.title {
                 0.77
             } else if f.zoom {
@@ -259,95 +199,23 @@ impl View {
             } else {
                 1.19
             },
-            render_target: Some(self.target.clone()),
-            ..Default::default()
         };
         let playing = !f.title && r.stage == Stage::Screen && r.zone() == 2;
         if playing {
             self.reel.expose(r, eye, f.exposure, &self.hall);
+            doors(&self.door, f.exposure.future_open());
         }
-        set_camera(&cam);
-        clear_background(Color::from_hex(0x07060a));
         let wing = eye.x > 20.;
-        let dark = eye.z < -5. || wing;
-        let flicker = if f.reduced || !dark {
-            1.
-        } else if f.scare > 0. {
-            1. - 0.43 * (f.scare.min(2.) * 1.57).sin().abs()
-        } else {
-            1.
-        };
-        let hall_level = match r.stage {
-            Stage::Seats => 0.77,
-            Stage::Case | Stage::Power => 0.54,
-            Stage::Mic => 0.67,
-            Stage::Show => 0.49,
-            Stage::Screen => 0.23,
-            Stage::Stub | Stage::Warn => 0.36,
-            _ => 1.,
-        };
-        self.mat.set_uniform(
-            "Night",
-            vec4(
-                if f.title { 0. } else { 1. },
-                hall_level,
-                if playing { f.exposure.fade() } else { 0. },
-                if r.haunt() { 0.61 } else { 1. },
-            ),
+        perspective(cam, false);
+        lighting(
+            f.brightness,
+            f.film,
+            f.quality,
+            r.lamp && !f.title,
+            f.flash,
+            if f.reduced { 0. } else { f.scare },
+            f.puzzle,
         );
-        // Fluorescent tubes fail locally as the patrol passes underneath.
-        let shadow = if r.haunt() && !r.usher_gone && !f.title && !f.reduced {
-            f.danger.pos
-        } else {
-            vec2(-80., 0.)
-        };
-        self.mat.set_uniform(
-            "Shadow",
-            vec4(
-                shadow.x,
-                shadow.y,
-                t,
-                if r.stage == Stage::Mic { 1. } else { 0. },
-            ),
-        );
-        let [a, b] = f.visitors.map(|v| v.unwrap_or(vec2(-80., 0.)));
-        self.mat.set_uniform("Guests", vec4(a.x, a.y, b.x, b.y));
-        let spark = f
-            .shot
-            .filter(|_| !f.reduced && wing && !f.title)
-            .map_or(Vec4::ZERO, |s| {
-                s.pos.extend(if s.burst > 0. {
-                    s.burst * if s.heavy { 4. } else { 1.4 }
-                } else if s.heavy {
-                    0.55
-                } else {
-                    0.3
-                })
-            });
-        self.mat.set_uniform("Spark", spark);
-        self.mat.set_uniform("Eye", eye.extend(flicker));
-        self.mat
-            .set_uniform("Beam", dir.extend(if !f.title && r.lamp { 1. } else { 0. }));
-        self.mat.set_uniform(
-            "Air",
-            if wing {
-                vec4(0.009, 0.018, 0.024, 0.0058)
-            } else if dark && !f.title {
-                vec4(0.013, 0.018, 0.029, 0.0026)
-            } else {
-                vec4(0.088, 0.055, 0.064, 0.00072)
-            },
-        );
-        self.mat.set_uniform(
-            "Detail",
-            vec4(
-                (f.quality > 0) as u8 as f32,
-                detail as u8 as f32,
-                playing as u8 as f32,
-                f.flash,
-            ),
-        );
-        gl_use_material(&self.mat);
         if wing {
             parts(&self.wing)
         } else {
@@ -387,17 +255,7 @@ impl View {
                 }
             }
             if !f.title {
-                for side in [-1., 1.] {
-                    let (a, b) = hinge(side, f.open);
-                    let center = (a + b) * 0.5;
-                    let yaw = -side * FRAC_PI_2 * f.open
-                        + if side < 0. { std::f32::consts::PI } else { 0. };
-                    transformed(
-                        &self.door,
-                        Mat4::from_translation(vec3(center.x, 0., center.y))
-                            * Mat4::from_rotation_y(yaw),
-                    );
-                }
+                doors(&self.door, f.open);
             }
         }
         self.prints.room(wing, eye);
@@ -412,7 +270,7 @@ impl View {
             self.alice
                 .draw(vec3(-1.6, 0., -3.45), eye, t, f.talking, worry);
         }
-        gl_use_default_material();
+
         if wing && !f.title {
             if let Some(cans) = f.cans {
                 for (pos, roll) in cans {
@@ -544,94 +402,6 @@ impl View {
             }
             usher::hands(r, &f, &self.surfaces);
         }
-        if f.quality > 0 {
-            let size = vec2(self.glow.texture.width(), self.glow.texture.height());
-            let mut cam = Camera2D::from_display_rect(Rect::new(0., 0., size.x, size.y));
-            cam.render_target = Some(self.glow.clone());
-            set_camera(&cam);
-            self.blur
-                .set_uniform("StepUV", vec4(1. / size.x, 1. / size.y, 0., 0.));
-            gl_use_material(&self.blur);
-            draw_texture_ex(
-                &self.target.texture,
-                0.,
-                0.,
-                WHITE,
-                DrawTextureParams {
-                    dest_size: Some(size),
-                    flip_y: true,
-                    ..Default::default()
-                },
-            );
-            gl_use_default_material();
-        }
-        self.present(r, f);
-    }
-    fn present(&mut self, r: &Run, f: Frame) {
-        let t = f.time;
-        self.film.set_texture("Glow", self.glow.texture.clone());
-        set_default_camera();
-        clear_background(BLACK);
-        // Warm where it is safe, cold where something hunts you. Eased so zone changes fade.
-        let goal = if f.title {
-            0.5
-        } else if f.danger.chase {
-            -1.
-        } else {
-            match r.zone() {
-                1 => 0.6,
-                2 => 0.25,
-                _ => -0.55,
-            }
-        };
-        self.grade += (goal - self.grade) * (1. - (-get_frame_time().min(0.1) * 1.6).exp());
-        let smooth = f.film == 1;
-        if smooth != self.smooth {
-            self.smooth = smooth;
-            self.target.texture.set_filter(if smooth {
-                FilterMode::Linear
-            } else {
-                FilterMode::Nearest
-            })
-        }
-        self.film.set_uniform(
-            "Scene",
-            vec4(
-                if f.reduced { 0. } else { t },
-                f.title as u8 as f32,
-                if f.peek {
-                    (f.brightness + 0.37).min(1.)
-                } else {
-                    f.brightness
-                },
-                f.film as f32,
-            ),
-        );
-        self.film.set_uniform(
-            "Look",
-            vec4(
-                self.grade,
-                1. / self.target.texture.width(),
-                1. / self.target.texture.height(),
-                if f.reduced { 0. } else { 1. },
-            ),
-        );
-        // Glow is prefiltered at half resolution.
-        self.film
-            .set_uniform("Fx", vec4((self.quality > 0) as u8 as f32, 0., 0., 0.));
-        gl_use_material(&self.film);
-        draw_texture_ex(
-            &self.target.texture,
-            0.,
-            0.,
-            WHITE,
-            DrawTextureParams {
-                dest_size: Some(vec2(screen_width(), screen_height())),
-                flip_y: true,
-                ..Default::default()
-            },
-        );
-        gl_use_default_material();
     }
 }
 #[cfg(test)]

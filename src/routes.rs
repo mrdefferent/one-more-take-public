@@ -1,10 +1,10 @@
 //! Chapter regression checks that need neither a window nor a save directory.
+use crate::bridge::{vec3, Vec2};
 use crate::{
     backrooms, foyer, hall,
     scene::{self, Builder},
     story::{Device as D, Page, Point, Run, Spot as S, Stage::*, POINTS},
 };
-use macroquad::prelude::{vec3, Vec2};
 use std::collections::VecDeque;
 
 #[test]

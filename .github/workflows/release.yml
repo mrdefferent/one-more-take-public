@@ -51,5 +51,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           body_path: dist/notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/Seans-Okonchen-*-Win64.zip
           fail_on_unmatched_files: true
