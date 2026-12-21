@@ -59,10 +59,11 @@ impl Prints {
         });
     }
     pub fn foyer(&self) {
+        use crate::foyer::{DISPLAY_Z, LEFT_W, LEFT_X};
         for (id, x, y, z, w, h) in [
-            (6, 1.8, 2.117, -4.89, 1.24, 1.57),
+            (6, LEFT_X, 2.117, DISPLAY_Z + 0.095, LEFT_W, 1.24),
             (7, 6.03, 2.117, -4.89, 0.92, 1.57),
-            (8, -0.37, 2.87, -3.965, 1.38, 1.25),
+            (8, -0.37, 2.87, DISPLAY_Z + 0.095, 1.38, 1.25),
         ] {
             let img = &self.0[id].0;
             let size = fit(img.width, img.height, w, h);
@@ -162,7 +163,7 @@ fn poster(path: &std::path::Path) -> Option<Texture2D> {
 #[test]
 fn prints_preserve_their_full_aspect_ratio() {
     for (w, h, x, y) in [
-        (874, 1100, 1.24, 1.57),
+        (874, 1100, crate::foyer::LEFT_W, 1.24),
         (745, 1280, 0.92, 1.57),
         (850, 769, 1.38, 1.25),
     ] {

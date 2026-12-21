@@ -166,8 +166,16 @@ pub fn build(b: &mut Builder) {
     b.translated(0., 1.65, photobooth);
     telephone(b);
     waiting_area(b);
-    poster(b, north.offset(6.03, 0.), 0x8a2d2e);
-    poster(b, north.offset(1.8, 0.), 0x2c5259);
+    // Extend the cloakroom return to carry the adjacent print on the same plane.
+    b.mat(Mat::Oak)
+        .box3(LEFT_X, 1.8, -4.53, 1.26, 3.6, 0.94, 0x795338);
+    b.block(LEFT_X, -4.53, 1.26, 0.94);
+    for x in [LEFT_X - 0.605, LEFT_X + 0.605] {
+        b.box3(x, 1.8, DISPLAY_Z, 0.032, 3.6, 0.04, BRASS);
+    }
+    b.box3(LEFT_X, 0.08, DISPLAY_Z, 1.26, 0.16, 0.1, DARK);
+    poster(b, north.offset(6.03, 0.), 0.92, 0x8a2d2e);
+    poster(b, Face::front(LEFT_X, DISPLAY_Z), LEFT_W, 0x2c5259);
     for f in [
         east.offset(-3.95, 0.),
         east.offset(2.14, 0.),
@@ -514,7 +522,7 @@ fn kiosk(b: &mut Builder) {
 }
 
 fn wardrobe(b: &mut Builder) {
-    let frame = Face::front(-5.37, -4.06);
+    let frame = Face::front(-5.37, DISPLAY_Z);
     frame.slab(b, 0., 2.87, 0., 1.49, 1.36, 0.104, DARK);
     frame.frame(b, 2.87, 0.072, 1.42, 1.29, 0.026, BRASS);
     b.block(-5.37, -4.142, 2.864, 1.655);
@@ -778,17 +786,19 @@ fn waiting_area(b: &mut Builder) {
     }
 }
 
-// Printed poster panels use overlapping flat shapes to keep their silhouettes
-// legible from across the room at the game's low internal resolution.
-fn poster(b: &mut Builder, f: Face, c: u32) {
-    let width = if f.x < 3.75 { 1.24 } else { 0.92 };
-    f.slab(b, 0., 2.117, 0.05, width + 0.119, 1.693, 0.063, c);
-    f.frame(b, 2.117, 0.106, width + 0.105, 1.683, 0.074, DARK);
-    f.frame(b, 2.117, 0.131, width + 0.03, 1.6, 0.023, BRASS);
+pub const DISPLAY_Z: f32 = -4.06;
+pub const LEFT_X: f32 = 1.71;
+pub const LEFT_W: f32 = 0.98;
+
+fn poster(b: &mut Builder, f: Face, width: f32, c: u32) {
+    let height = if width == LEFT_W { 1.24 } else { 1.57 };
+    f.slab(b, 0., 2.117, 0.05, width + 0.119, height + 0.123, 0.063, c);
+    f.frame(b, 2.117, 0.106, width + 0.105, height + 0.113, 0.074, DARK);
+    f.frame(b, 2.117, 0.131, width + 0.03, height + 0.03, 0.023, BRASS);
     // Hooded picture light above the print.
-    f.slab(b, 0., 3.02, 0.18, 0.73, 0.065, 0.27, BRASS);
-    f.lit(b, 0., 2.978, 0.24, 0.65, 0.024, 0.09, IVORY);
-    b.light(f.x, 2.87, -4.59, 1.45, 0xffda91, 0.87);
+    f.slab(b, 0., 2.235 + height * 0.5, 0.18, 0.73, 0.065, 0.27, BRASS);
+    f.lit(b, 0., 2.193 + height * 0.5, 0.24, 0.65, 0.024, 0.09, IVORY);
+    b.light(f.x, 2.87, f.z + 0.41, 1.45, 0xffda91, 0.87);
 }
 // One moving mesh for all four windows. Each streak stays within its own pane.
 pub fn rain(time: f32) {
