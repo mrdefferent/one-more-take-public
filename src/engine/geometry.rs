@@ -52,7 +52,7 @@ fn convert(m: b::Mesh) -> Mesh {
         let light = if v.color[3] == 13 {
             light * 1.65
         } else if v.color[3] == 12 {
-            light * 1.22
+            light * 1.25
         } else {
             light
         };
@@ -134,8 +134,8 @@ impl Cache {
                 match id {
                     12 => {
                         return materials.add(StandardMaterial {
-                            reflectance: 0.21,
-                            perceptual_roughness: 0.83,
+                            reflectance: 0.245,
+                            perceptual_roughness: 0.76,
                             ..finish(images, maps!("terrazzo_tiles"))
                         })
                     }

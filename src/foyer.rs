@@ -198,17 +198,6 @@ fn floors_and_lights(b: &mut Builder) {
         b.mat(Mat::Brass)
             .box3(0., 0.001, d + 0.5, 14., 0.002, 0.018, 0xe8be85);
     }
-    // Contact shadows beneath the furniture.
-    for (x, z, w, d) in [
-        (-4.7, -1.36, 3.72, 2.62),
-        (-0.37, -4.15, 3.02, 1.68),
-        (-6.04, 2.65, 1.91, 2.09),
-        (6.36, 0.8, 1.23, 1.18),
-        (6.26, -1.9, 1.27, 2.92),
-        (5.44, -1.96, 0.68, 1.51),
-    ] {
-        b.box3(x, 0.003, z, w, 0.006, d, 0x705448);
-    }
     // Runner to the hall.
     {
         let (x, z, w, d) = (3.75, -2.25, 2.37, 5.49);
@@ -230,9 +219,10 @@ fn floors_and_lights(b: &mut Builder) {
     }
     for x in [-4.94, -1.2, 3.75] {
         for z in [-1.44, 2.62] {
-            if x == -1.2 && z < 0. {
+            if (x == -4.94 || x == -1.2) && z < 0. {
                 continue;
             }
+            b.rail(x, 3.57, z, x, 3.12, z, 0.018, BRASS);
             b.prop(x, 3.11, z, include_bytes!("../assets/models/pendant.quads"));
             b.light(x, 3.1, z, 1.7, 0xffdda0, 0.73);
             b.light(x, 2.53, z, 5.1, 0xffdbac, 0.56);
@@ -243,39 +233,6 @@ fn floors_and_lights(b: &mut Builder) {
 // Rain on the windows with distant apartment lights behind the mullions.
 fn window(b: &mut Builder, f: Face) {
     f.slab(b, 0., 2.16, 0.048, 3.07, 2.03, 0.077, 0x20314b);
-    for i in 0..7 {
-        let u = i as f32 * 0.422 - 1.266;
-        let h = 0.692 + ((i * 7 + (f.x.abs() * 3.) as i32) % 5) as f32 * 0.18;
-        f.slab(b, u, 1.19 + h * 0.5, 0.095, 0.406, h, 0.016, 0x111c31);
-        for j in 0..3 {
-            if (i + j) % 3 != 0 {
-                f.lit(
-                    b,
-                    u + if j == 1 { 0.082 } else { -0.085 },
-                    1.44 + j as f32 * 0.172,
-                    0.108,
-                    0.073,
-                    0.091,
-                    0.01,
-                    if i % 2 == 0 { 0xcf9e68 } else { 0x6f8da0 },
-                );
-            }
-        }
-    }
-    for i in 0..27 {
-        let x = (i * 73 % 101) as f32 * 0.029 - 1.45;
-        let y = 1.37 + (i * 193 % 53) as f32 * 0.031;
-        f.lit(
-            b,
-            x,
-            y,
-            0.12,
-            0.008,
-            0.06 + (i % 5) as f32 * 0.045,
-            0.012,
-            0x526782,
-        );
-    }
     for u in [-0.75, 0., 0.75] {
         f.slab(b, u, 2.16, 0.147, 0.051, 1.96, 0.045, DARK);
     }
@@ -429,8 +386,8 @@ fn kiosk(b: &mut Builder) {
         );
     }
     b.mat(Mat::Wood)
-        .box3(-0.86, 1.288, -2.442, 0.266, 0.40, 0.042, DARK);
-    b.box3(-0.86, 1.107, -2.442, 0.291, 0.04, 0.14, BRASS);
+        .box3(-0.29, 1.288, -2.442, 0.266, 0.40, 0.042, DARK);
+    b.box3(-0.29, 1.107, -2.442, 0.291, 0.04, 0.14, BRASS);
     b.box3(-1.6, 2.508, -3.601, 4.021, 0.125, 2.141, DARK);
     b.light(-1.6, 2.849, -1.65, 3.147, 0xffc18a, 0.76);
     b.light(-1.6, 2.274, -3.069, 2.388, 0xffdfba, 0.72);
@@ -519,6 +476,56 @@ fn kiosk(b: &mut Builder) {
         b.rail(x, 1.196, -2.559, x, 1.196, -2.508, 0.029, BRASS);
     }
     b.rail(-0.343, 1.39, -2.751, -0.122, 1.912, -2.751, 0.006, 0xb2aa9b);
+    // Finish the exposed returns and the reverse of the freestanding ticket booth.
+    for side in [-1., 1.] {
+        let x = -1.6 + side * 1.997;
+        for i in 0..29 {
+            b.mat(Mat::Oak).box3(
+                x,
+                0.55,
+                -4.76 + i as f32 * 0.066,
+                0.033,
+                0.84,
+                0.053,
+                0xe6b888,
+            );
+        }
+        for y in [0.12, 0.99] {
+            b.mat(Mat::Brass)
+                .box3(x, y, -3.83, 0.045, 0.027, 1.98, BRASS);
+        }
+        b.mat(Mat::Ribbed)
+            .box3(x, 1.84, -3.81, 0.02, 1.43, 1.8, 0xccddee);
+        for z in [-4.73, -3.82, -2.91] {
+            b.mat(Mat::Brass)
+                .box3(x, 1.84, z, 0.048, 1.53, 0.048, BRASS);
+        }
+        b.mat(Mat::Oak)
+            .box3(x, 2.89, -3.83, 0.09, 0.7, 1.94, 0xd2a372);
+    }
+    b.mat(Mat::Oak)
+        .box3(-1.6, 1.68, -4.84, 4., 3.36, 0.10, 0xb7835a);
+    b.mat(Mat::Oak)
+        .box3(-1.6, 3.32, -3.72, 4., 0.08, 2.33, 0x945736);
+    // Back-facing service door, mouldings and recessed panels.
+    for x in [-3.48, -2.35, -1.15, 0.28] {
+        b.mat(Mat::Oak)
+            .box3(x, 1.66, -4.922, 0.083, 3.26, 0.08, 0xe5b678);
+    }
+    for y in [0.12, 2.68, 3.19] {
+        b.mat(Mat::Brass)
+            .box3(-1.6, y, -4.935, 4., 0.044, 0.04, BRASS);
+    }
+    for (x, w) in [(-2.92, 0.93), (-1.75, 1.04), (-0.44, 1.23)] {
+        b.box3(x, 1.31, -4.921, w, 2.42, 0.048, DARK);
+        for y in [0.66, 1.84] {
+            b.mat(Mat::Oak)
+                .box3(x, y, -4.952, w - 0.13, 1.02, 0.028, 0xc49769);
+        }
+    }
+    b.rail(-1.39, 1.16, -4.98, -1.39, 1.16, -5.065, 0.046, BRASS);
+    b.rail(-1.39, 1.16, -5.065, -1.59, 1.16, -5.065, 0.025, BRASS);
+    b.kiosk_profile();
 }
 
 fn wardrobe(b: &mut Builder) {
@@ -529,10 +536,35 @@ fn wardrobe(b: &mut Builder) {
     b.box3(-5.37, 0.553, -3.69, 2.794, 1.106, 0.577, WALNUT);
     b.box3(-5.37, 1.109, -3.69, 2.894, 0.076, 0.717, TRIM);
     b.box3(-5.37, 0.115, -3.38, 2.795, 0.201, 0.091, DARK);
+    for i in 0..34 {
+        b.mat(Mat::Oak).box3(
+            -6.69 + i as f32 * 0.08,
+            0.59,
+            -3.385,
+            0.068,
+            0.88,
+            0.045,
+            0xe9bb8e,
+        );
+    }
+    for y in [0.17, 1.03] {
+        b.mat(Mat::Brass)
+            .box3(-5.37, y, -3.35, 2.83, 0.026, 0.038, BRASS);
+    }
+    for side in [-1., 1.] {
+        let x = -5.37 + side * 1.38;
+        b.mat(Mat::Oak)
+            .box3(x, 1.89, -4.44, 0.093, 1.56, 0.91, 0xdab182);
+        b.mat(Mat::Brass)
+            .box3(x, 1.89, -3.97, 0.042, 1.56, 0.041, BRASS);
+    }
+    b.mat(Mat::Oak)
+        .box3(-5.37, 0.62, -3.328, 1.96, 0.49, 0.055, 0xaf855a);
+    b.box3(-5.37, 0.62, -3.291, 1.86, 0.4, 0.022, BRASS);
     b.sign(
         -5.37,
         0.626,
-        -3.377,
+        -3.274,
         1.798,
         0.329,
         0.,
@@ -740,8 +772,8 @@ fn waiting_area(b: &mut Builder) {
     b.cyl(5.339, 0.589, -1.681, 0.084, 0.009, INK);
     b.rail(5.281, 0.602, -1.665, 5.371, 0.601, -1.64, 0.009, 0xceaa85);
     for (x, z) in [
-        (-2.18, -4.1),
-        (6.25, -4.221),
+        (-2.24, -4.22),
+        (6.42, -3.91),
         (-6.204, 5.118),
         (5.927, 5.163),
     ] {

@@ -135,6 +135,35 @@ impl Builder {
             self.blocks.push(b);
         }
     }
+    // Compress the kiosk around its centre, keeping counter and props at hand height.
+    pub fn kiosk_profile(&mut self) {
+        let map = |p: Vec3| {
+            vec3(
+                -1.6 + (p.x + 1.6) * 0.83,
+                p.y - (p.y - 1.72).max(0.) * 0.23,
+                p.z,
+            )
+        };
+        for group in self.meshes.values_mut() {
+            for m in group {
+                for v in &mut m.vertices {
+                    v.position = map(v.position);
+                }
+            }
+        }
+        for l in &mut self.labels {
+            l.pos = map(l.pos);
+            l.width *= 0.83;
+            l.height *= 0.77;
+        }
+        for l in &mut self.lights {
+            l.0 = map(l.0);
+        }
+        for b in &mut self.blocks {
+            b.min.x = -1.6 + (b.min.x + 1.6) * 0.83;
+            b.max.x = -1.6 + (b.max.x + 1.6) * 0.83;
+        }
+    }
     pub fn block(&mut self, x: f32, z: f32, w: f32, d: f32) {
         let center = vec2(x, z);
         let ext = 0.5 * vec2(w, d);
@@ -247,8 +276,13 @@ impl Builder {
         );
     }
     fn panel(&mut self, p: Vec3, a: Vec3, b: Vec3, c: u32, shade: f32) {
-        let n = (a.length() / 1.12).ceil().max(1.) as i32;
-        let m = (b.length() / 1.12).ceil().max(1.) as i32;
+        let step = if self.active == Mat::Terrazzo && p.y.abs() < 0.01 && a.y == 0. && b.y == 0. {
+            0.18
+        } else {
+            1.12
+        };
+        let n = (a.length() / step).ceil().max(1.) as i32;
+        let m = (b.length() / step).ceil().max(1.) as i32;
         let (u, v) = (a / n as f32, b / m as f32);
         let origin = p - (a + b) * 0.5;
         for i in 0..n {
@@ -322,6 +356,17 @@ impl Builder {
                     if kind != Mat::Plain {
                         light *= contact(&grid, v.position) as f32 / 255.;
                         v.color[3] = kind as u8; // 255 reserved for Plain, labels and actors.
+                    }
+                    // Soft contact at furniture feet and skirting, sampled on the floor only.
+                    if kind == Mat::Terrazzo && v.position.y.abs() < 0.01 {
+                        let p = v.position.xz();
+                        let distance = self
+                            .blocks
+                            .iter()
+                            .map(|b| p.distance_squared(p.clamp(b.min, b.max)))
+                            .fold(1., f32::min);
+                        light =
+                            light.max(Vec3::splat(0.54)) * (1. - 0.66 * (-distance * 13.).exp());
                     }
                     v.normal.x = light.x;
                     v.normal.y = light.y;
